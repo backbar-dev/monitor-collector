@@ -1,0 +1,13 @@
+{"schema":"backbar.monitor.collector-config/1","out_dir":"/out/public","state_dir":"/out/state","target_class":"live demo host",
+ "sample_interval_seconds":30,"keep_snapshots":5,"compose_project":"",
+ "apps":[{"name":"caddy","title":"Proxy","services":["caddy"]}],
+ "disks":[{"label":"data volume","path":"/"}],
+ "backups":[{"service":"monitor","limit_hours":26}],
+ "generic_accounts":["deploy","admin","ubuntu"],
+ "sources":{"proc_root":"/proc","cgroup_root":"/host/cgroup","docker_root":"/host/docker",
+  "conformance":"/evidence/conformance/last.json",
+  "xccdf":[{"suite":"cis-host","dir":"/evidence/cis-scan","target_class":"fresh test VM","expected":"/evidence/cis-scan/expected-results.tsv","tailoring":"/evidence/cis-scan/tailoring.xml","rule_map":"/evidence/cis-scan/rule-map.tsv","exception_groups":"/evidence/cis-scan/exception-groups.tsv","arch":"aarch64"}],
+  "live_state":"/evidence/live-state.txt","live_state_target_class":"fresh test VM",
+  "deploy_history":"/evidence/deploy/history","deploy_journal":"/evidence/deploy/journal.json",
+  "site_applied":"/evidence/site-applied","backup_stamps":"/evidence/backup/success","passwd_file":"/etc/passwd","machine_id":"/etc/machine-id"},
+ "publish":{"backup_age":false,"release_ids":false}}

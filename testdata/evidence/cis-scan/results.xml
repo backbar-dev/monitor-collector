@@ -1,0 +1,591 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.2" id="xccdf_org.ssgproject.content_benchmark_UBUNTU_24-04" resolved="1" xml:lang="en-US" style="SCAP_1.2">
+  <status date="2026-11-27">draft</status>
+  <title xml:lang="en-US">Guide to the Secure Configuration of Ubuntu 24.04</title>
+  <version update="https://github.com/ComplianceAsCode/content/releases/latest">0.1.83</version>
+  <Group id="xccdf_org.ssgproject.content_group_system">
+    <title xml:lang="en-US">System Settings</title>
+    <Group id="xccdf_org.ssgproject.content_group_software">
+      <title xml:lang="en-US">Installing and Maintaining Software</title>
+      <Group id="xccdf_org.ssgproject.content_group_disk_partitioning">
+        <title xml:lang="en-US">Disk Partitioning</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_partition_for_home" selected="false" role="full" severity="low">
+          <title xml:lang="en-US">Ensure /home Located On Separate Partition</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_partition_for_var" selected="false" role="full" severity="low">
+          <title xml:lang="en-US">Ensure /var Located On Separate Partition</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_partition_for_var_log" selected="false" role="full" severity="low">
+          <title xml:lang="en-US">Ensure /var/log Located On Separate Partition</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_partition_for_var_log_audit" selected="false" role="full" severity="low">
+          <title xml:lang="en-US">Ensure /var/log/audit Located On Separate Partition</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_partition_for_var_tmp" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Ensure /var/tmp Located On Separate Partition</title>
+          </Rule>
+      </Group>
+      <Group id="xccdf_org.ssgproject.content_group_gnome">
+        <title xml:lang="en-US">GNOME Desktop Environment</title>
+        <Group id="xccdf_org.ssgproject.content_group_gnome_login_screen">
+          <title xml:lang="en-US">Configure GNOME Login Screen</title>
+          <Rule id="xccdf_org.ssgproject.content_rule_dconf_gnome_disable_user_list" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Disable the GNOME3 Login User List</title>
+            </Rule>
+          </Group>
+        <Group id="xccdf_org.ssgproject.content_group_gnome_media_settings">
+          <title xml:lang="en-US">GNOME Media Settings</title>
+          <Rule id="xccdf_org.ssgproject.content_rule_dconf_gnome_disable_automount_open" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Disable GNOME3 Automount Opening</title>
+            </Rule>
+          </Group>
+        </Group>
+      <Group id="xccdf_org.ssgproject.content_group_sudo">
+        <title xml:lang="en-US">Sudo</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_sudo_require_authentication" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Ensure Users Re-Authenticate for Privilege Escalation - sudo</title>
+          </Rule>
+        </Group>
+      </Group>
+    <Group id="xccdf_org.ssgproject.content_group_accounts">
+      <title xml:lang="en-US">Account and Access Control</title>
+      <Group id="xccdf_org.ssgproject.content_group_accounts-pam">
+        <title xml:lang="en-US">Protect Accounts by Configuring PAM</title>
+        <Group id="xccdf_org.ssgproject.content_group_password_quality">
+          <title xml:lang="en-US">Set Password Quality Requirements</title>
+          <Group id="xccdf_org.ssgproject.content_group_password_quality_pwquality">
+            <title xml:lang="en-US">Set Password Quality Requirements with pam_pwquality</title>
+            <Rule id="xccdf_org.ssgproject.content_rule_accounts_password_pam_retry" selected="false" role="full" severity="medium">
+              <title xml:lang="en-US">Ensure PAM Enforces Password Requirements - Authentication Retry Prompts Permitted Per-Session</title>
+              </Rule>
+            <Rule id="xccdf_org.ssgproject.content_rule_accounts_password_pam_ucredit" selected="false" role="full" severity="medium">
+              <title xml:lang="en-US">Ensure PAM Enforces Password Requirements - Minimum Uppercase Characters</title>
+              </Rule>
+          </Group>
+        </Group>
+        </Group>
+      <Group id="xccdf_org.ssgproject.content_group_accounts-restrictions">
+        <title xml:lang="en-US">Protect Accounts by Restricting Password-Based Login</title>
+        <Group id="xccdf_org.ssgproject.content_group_account_expiration">
+          <title xml:lang="en-US">Set Account Expiration Parameters</title>
+          <Rule id="xccdf_org.ssgproject.content_rule_account_temp_expire_date" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Assign Expiration Date to Temporary Accounts</title>
+            </Rule>
+          </Group>
+        <Group id="xccdf_org.ssgproject.content_group_password_expiration">
+          <title xml:lang="en-US">Set Password Expiration Parameters</title>
+          <Rule id="xccdf_org.ssgproject.content_rule_accounts_password_set_min_life_existing" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Set Existing Passwords Minimum Age</title>
+            </Rule>
+          <Rule id="xccdf_org.ssgproject.content_rule_accounts_set_post_pw_existing" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Set existing passwords a period of inactivity before they been locked</title>
+            </Rule>
+        </Group>
+        </Group>
+      <Group id="xccdf_org.ssgproject.content_group_accounts-session">
+        <title xml:lang="en-US">Secure Session Configuration Files for Login Accounts</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_accounts_max_concurrent_login_sessions" selected="false" role="full" severity="low">
+          <title xml:lang="en-US">Limit the Number of Concurrent Login Sessions Allowed Per User</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_accounts_user_dot_group_ownership" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">User Initialization Files Must Be Group-Owned By The Primary Group</title>
+          </Rule>
+        </Group>
+    </Group>
+    <Group id="xccdf_org.ssgproject.content_group_apparmor">
+      <title xml:lang="en-US">AppArmor</title>
+      <Rule id="xccdf_org.ssgproject.content_rule_package_apparmor_installed" selected="false" role="full" severity="medium">
+        <title xml:lang="en-US">Ensure AppArmor is installed</title>
+        </Rule>
+      <Rule id="xccdf_org.ssgproject.content_rule_all_apparmor_profiles_enforced" selected="false" role="full" severity="medium">
+        <title xml:lang="en-US">Enforce all AppArmor Profiles</title>
+        </Rule>
+      </Group>
+    <Group id="xccdf_org.ssgproject.content_group_bootloader-grub2">
+      <title xml:lang="en-US">GRUB2 bootloader configuration</title>
+      <Group id="xccdf_org.ssgproject.content_group_non-uefi">
+        <title xml:lang="en-US">Non-UEFI GRUB2 bootloader configuration</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_grub2_password" selected="false" role="full" severity="high">
+          <title xml:lang="en-US">Set Boot Loader Password in grub2</title>
+          </Rule>
+      </Group>
+      <Group id="xccdf_org.ssgproject.content_group_uefi">
+        <title xml:lang="en-US">UEFI GRUB2 bootloader configuration</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_grub2_uefi_password" selected="false" role="full" severity="high">
+          <title xml:lang="en-US">Set the UEFI Boot Loader Password</title>
+          </Rule>
+      </Group>
+    </Group>
+    <Group id="xccdf_org.ssgproject.content_group_network">
+      <title xml:lang="en-US">Network Configuration and Firewalls</title>
+      <Group id="xccdf_org.ssgproject.content_group_network-iptables">
+        <title xml:lang="en-US">iptables and ip6tables</title>
+        <Group id="xccdf_org.ssgproject.content_group_iptables_activation">
+          <title xml:lang="en-US">Inspect and Activate Default Rules</title>
+          <Rule id="xccdf_org.ssgproject.content_rule_set_ipv6_loopback_traffic" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Set configuration for IPv6 loopback traffic</title>
+            </Rule>
+          </Group>
+        <Group id="xccdf_org.ssgproject.content_group_iptables_ruleset_modifications">
+          <title xml:lang="en-US">Strengthen the Default Ruleset</title>
+          <Rule id="xccdf_org.ssgproject.content_rule_set_iptables_default_rule" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Set Default iptables Policy for Incoming Packets</title>
+            </Rule>
+        </Group>
+      </Group>
+      <Group id="xccdf_org.ssgproject.content_group_network-kernel">
+        <title xml:lang="en-US">Kernel Parameters Which Affect Networking</title>
+        <Group id="xccdf_org.ssgproject.content_group_network_host_and_router_parameters">
+          <title xml:lang="en-US">Network Related Kernel Runtime Parameters for Hosts and Routers</title>
+          <Rule id="xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_icmp_echo_ignore_broadcasts" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Enable Kernel Parameter to Ignore ICMP Broadcast Echo Requests on IPv4 Interfaces</title>
+            </Rule>
+          </Group>
+        <Group id="xccdf_org.ssgproject.content_group_network_host_parameters">
+          <title xml:lang="en-US">Network Parameters for Hosts Only</title>
+          <Rule id="xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Disable Kernel Parameter for IP Forwarding on IPv4 Interfaces</title>
+            </Rule>
+        </Group>
+      </Group>
+      <Group id="xccdf_org.ssgproject.content_group_network-nftables">
+        <title xml:lang="en-US">nftables</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_nftables_rules_permanent" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Ensure nftables Rules are Permanent</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_set_nftables_loopback_traffic" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Set nftables Configuration for Loopback Traffic</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_set_nftables_table" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Ensure a Table Exists for Nftables</title>
+          </Rule>
+      </Group>
+      <Group id="xccdf_org.ssgproject.content_group_network-ufw">
+        <title xml:lang="en-US">Uncomplicated Firewall (ufw)</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_ufw_rules_for_open_ports" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Ensure ufw Firewall Rules Exist for All Open Ports</title>
+          </Rule>
+      </Group>
+      </Group>
+    <Group id="xccdf_org.ssgproject.content_group_permissions">
+      <title xml:lang="en-US">File Permissions and Masks</title>
+      <Group id="xccdf_org.ssgproject.content_group_files">
+        <title xml:lang="en-US">Verify Permissions on Important Files and
+Directories</title>
+        <Group id="xccdf_org.ssgproject.content_group_permissions_var_log_dir">
+          <title xml:lang="en-US">Verify Permissions on Files within /var/log Directory</title>
+          <Rule id="xccdf_org.ssgproject.content_rule_file_owner_var_log_lastlog" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Verify User Who Owns /var/log/lastlog File</title>
+            </Rule>
+          <Rule id="xccdf_org.ssgproject.content_rule_file_ownerships_var_log_landscape" selected="false" role="full" severity="medium">
+            <title xml:lang="en-US">Verify Ownership of Files in /var/log/landscape</title>
+            </Rule>
+          </Group>
+        </Group>
+      <Group id="xccdf_org.ssgproject.content_group_mounting">
+        <title xml:lang="en-US">Restrict Dynamic Mounting and Unmounting of
+Filesystems</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_kernel_module_overlayfs_disabled" selected="false" role="full" severity="low">
+          <title xml:lang="en-US">Ensure overlayfs kernel module is not available</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_kernel_module_udf_disabled" selected="false" role="full" severity="low">
+          <title xml:lang="en-US">Disable Mounting of udf</title>
+          </Rule>
+        </Group>
+      <Group id="xccdf_org.ssgproject.content_group_partitions">
+        <title xml:lang="en-US">Restrict Partition Mount Options</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_mount_option_home_nodev" selected="false" role="full" severity="unknown">
+          <title xml:lang="en-US">Add nodev Option to /home</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_mount_option_home_nosuid" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Add nosuid Option to /home</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_mount_option_var_log_noexec" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Add noexec Option to /var/log</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_mount_option_var_nosuid" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Add nosuid Option to /var</title>
+          </Rule>
+        </Group>
+      </Group>
+  </Group>
+  <Group id="xccdf_org.ssgproject.content_group_services">
+    <title xml:lang="en-US">Services</title>
+    <Group id="xccdf_org.ssgproject.content_group_cron_and_at">
+      <title xml:lang="en-US">Cron and At Daemons</title>
+      <Rule id="xccdf_org.ssgproject.content_rule_file_owner_cron_d" selected="false" role="full" severity="medium">
+        <title xml:lang="en-US">Verify Owner on cron.d</title>
+        </Rule>
+      </Group>
+    <Group id="xccdf_org.ssgproject.content_group_obsolete">
+      <title xml:lang="en-US">Obsolete Services</title>
+      <Rule id="xccdf_org.ssgproject.content_rule_package_rsync_removed" selected="false" role="full" severity="medium">
+        <title xml:lang="en-US">Uninstall rsync Package</title>
+        </Rule>
+      <Rule id="xccdf_org.ssgproject.content_rule_service_rsyncd_disabled" selected="false" role="full" severity="medium">
+        <title xml:lang="en-US">Ensure rsyncd service is disabled</title>
+        </Rule>
+      <Group id="xccdf_org.ssgproject.content_group_tftp">
+        <title xml:lang="en-US">TFTP Server</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_package_tftp-server_removed" selected="false" role="full" severity="high">
+          <title xml:lang="en-US">Uninstall tftpd-hpa Package</title>
+          </Rule>
+        </Group>
+    </Group>
+    </Group>
+  <Group id="xccdf_org.ssgproject.content_group_auditing">
+    <title xml:lang="en-US">System Accounting with auditd</title>
+    <Group id="xccdf_org.ssgproject.content_group_auditd_configure_rules">
+      <title xml:lang="en-US">Configure auditd Rules for Comprehensive Auditing</title>
+      <Group id="xccdf_org.ssgproject.content_group_audit_dac_actions">
+        <title xml:lang="en-US">Record Events that Modify the System's Discretionary Access Controls</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_audit_rules_dac_modification_lchown" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Record Events that Modify the System's Discretionary Access Controls - lchown</title>
+          </Rule>
+        </Group>
+      <Group id="xccdf_org.ssgproject.content_group_audit_file_deletion_events">
+        <title xml:lang="en-US">Record File Deletion Events by User</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_audit_rules_file_deletion_events_rename" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Ensure auditd Collects File Deletion Events by User - rename</title>
+          </Rule>
+        <Rule id="xccdf_org.ssgproject.content_rule_audit_rules_file_deletion_events_unlink" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Ensure auditd Collects File Deletion Events by User - unlink</title>
+          </Rule>
+        </Group>
+      <Group id="xccdf_org.ssgproject.content_group_audit_kernel_module_loading">
+        <title xml:lang="en-US">Record Information on Kernel Modules Loading and Unloading</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_create" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Ensure auditd Collects Information on Kernel Module Unloading - create_module</title>
+          </Rule>
+        </Group>
+      <Group id="xccdf_org.ssgproject.content_group_audit_privileged_commands">
+        <title xml:lang="en-US">Record Information on the Use of Privileged Commands</title>
+        <Rule id="xccdf_org.ssgproject.content_rule_audit_rules_privileged_commands_usermod" selected="false" role="full" severity="medium">
+          <title xml:lang="en-US">Ensure auditd Collects Information on the Use of Privileged Commands - usermod</title>
+          </Rule>
+      </Group>
+      </Group>
+    <Group id="xccdf_org.ssgproject.content_group_configure_auditd_data_retention">
+      <title xml:lang="en-US">Configure auditd Data Retention</title>
+      <Rule id="xccdf_org.ssgproject.content_rule_auditd_data_disk_error_action" selected="false" role="full" severity="medium">
+        <title xml:lang="en-US">Configure auditd Disk Error Action on Disk Error</title>
+        </Rule>
+      <Rule id="xccdf_org.ssgproject.content_rule_auditd_data_disk_full_action" selected="false" role="full" severity="medium">
+        <title xml:lang="en-US">Configure auditd Disk Full Action when Disk Space Is Full</title>
+        </Rule>
+      <Rule id="xccdf_org.ssgproject.content_rule_auditd_data_retention_admin_space_left_action" selected="false" role="full" severity="medium">
+        <title xml:lang="en-US">Configure auditd admin_space_left Action on Low Disk Space</title>
+        </Rule>
+      <Rule id="xccdf_org.ssgproject.content_rule_auditd_data_retention_space_left_action" selected="false" role="full" severity="medium">
+        <title xml:lang="en-US">Configure auditd space_left Action on Low Disk Space</title>
+        </Rule>
+      </Group>
+    </Group>
+  <TestResult id="xccdf_org.open-scap_testresult_xccdf_org.ssgproject.content_profile_cis_level2_server_cloud_vps" start-time="2026-12-06T20:30:29+10:00" end-time="2026-12-06T20:31:05+10:00" version="0.1.83" test-system="cpe:/a:redhat:openscap:1.3.9">
+    <benchmark href="/var/cache/openscap/0.1.83/ssg-ubuntu2404-ds.xml" id="xccdf_org.ssgproject.content_benchmark_UBUNTU_24-04" />
+    <title>OSCAP Scan Result</title>
+    <identity authenticated="false" privileged="false">fixtureuser</identity>
+    <profile idref="xccdf_org.ssgproject.content_profile_cis_level2_server_cloud_vps" />
+    <target>vm-fixture-7</target>
+    <target-address>192.0.2.10</target-address>
+    <target-address>192.0.2.11</target-address>
+    <target-address>192.0.2.12</target-address>
+    <target-address>192.0.2.13</target-address>
+    <target-address>192.0.2.14</target-address>
+    <target-facts>
+      <fact name="urn:xccdf:fact:scanner:name" type="string">OpenSCAP</fact>
+      <fact name="urn:xccdf:fact:scanner:version" type="string">1.3.9</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:fqdn" type="string">vm-fixture-7.example.invalid</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:host_name" type="string">vm-fixture-7</fact>
+      <fact name="urn:xccdf:fact:ethernet:MAC" type="string">02:00:00:00:00:00</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:mac" type="string">02:00:00:00:00:00</fact>
+      <fact name="urn:xccdf:fact:ethernet:MAC" type="string">02:00:5E:00:53:01</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:mac" type="string">02:00:5E:00:53:01</fact>
+      <fact name="urn:xccdf:fact:ethernet:MAC" type="string">02:00:5E:00:53:01</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:mac" type="string">02:00:5E:00:53:01</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:ipv4" type="string">127.0.0.1</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:ipv4" type="string">192.0.2.15</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:ipv4" type="string">198.51.100.1</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:ipv6" type="string">::1</fact>
+      <fact name="urn:xccdf:fact:asset:identifier:ipv6" type="string">2001:db8::7</fact>
+    </target-facts>
+    <platform idref="#machine_and_package_aide_and_package_systemd" />
+    <platform idref="#mount_var-tmp" />
+    <platform idref="#package_sudo" />
+    <platform idref="#system_with_kernel" />
+    <platform idref="#grub2" />
+    <platform idref="#package_nftables_and_system_with_kernel" />
+    <platform idref="#package_systemd-timesyncd" />
+    <platform idref="#package_shadow-utils_and_system_with_kernel" />
+    <platform idref="#not_service_disabled_rsyslog" />
+    <platform idref="#package_shadow-utils" />
+    <platform idref="#package_libpwquality" />
+    <platform idref="#grub2_and_system_with_kernel" />
+    <platform idref="#package_pam" />
+    <platform idref="#not_container" />
+    <platform idref="#machine_and_package_apparmor" />
+    <platform idref="#package_ufw_and_system_with_kernel" />
+    <platform idref="#not_package_chrony_and_not_package_ntp" />
+    <platform idref="#package_bash" />
+    <platform idref="cpe:/o:canonical:ubuntu_linux:24.04::~~lts~~~" />
+    <platform idref="#not_container_and_wifi-iface" />
+    <platform idref="#package_ufw" />
+    <platform idref="#package_pam_and_system_with_kernel" />
+    <platform idref="#package_nftables_and_service_disabled_firewalld_and_system_with_kernel" />
+    <platform idref="#machine" />
+    <platform idref="#package_iptables" />
+    <platform idref="#ipv6_enabled" />
+    <platform idref="#package_rsyslog" />
+    <platform idref="#package_audit" />
+    <platform idref="#mount_tmp" />
+    <platform idref="#package_nftables" />
+    <set-value idref="xccdf_org.ssgproject.content_value_inactivity_timeout_value">900</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_screensaver_lock_delay">5</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_sudo_logfile">/var/log/sudo.log</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_sudo_timestamp_timeout">15</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_cis_banner_text">Authorized users only. All activity may be monitored and reported.</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_dconf_login_banner_contents">Authorized uses only. All activity may be monitored and reported.</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_dconf_login_banner_text">^Authorized[\s\n]+uses[\s\n]+only\.[\s\n]+All[\s\n]+activity[\s\n]+may[\s\n]+be[\s\n]+monitored[\s\n]+and[\s\n]+reported\.$</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_remote_login_banner_contents">Authorized users only. All activity may be monitored and reported.</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_remote_login_banner_text">^Authorized[\s\n]+users[\s\n]+only\.[\s\n]+All[\s\n]+activity[\s\n]+may[\s\n]+be[\s\n]+monitored[\s\n]+and[\s\n]+reported\.$</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_ssh_confirm_text">^\#!\/bin\/bash(?:[\n]+|(?:\\n)+)(?:[\n]+|(?:\\n)+)if[\s\n]+\[[\s\n]+\-n[\s\n]+"\$SSH_CLIENT"[\s\n]+\][\s\n]+\|\|[\s\n]+\[[\s\n]+\-n[\s\n]+"\$SSH_TTY"[\s\n]+\];[\s\n]+then(?:[\n]+|(?:\\n)+)[\s\n]+[\s\n]+[\s\n]+[\s\n]+while[\s\n]+true;[\s\n]+do(?:[\n]+|(?:\\n)+)[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+read[\s\n]+\-p[\s\n]+"[\s\n]+(?:[\n]+|(?:\\n)+)(?:[\n]+|(?:\\n)+)You[\s\n]+are[\s\n]+accessing[\s\n]+a[\s\n]+U\.S\.[\s\n]+Government[\s\n]+\(USG\)[\s\n]+Information[\s\n]+System[\s\n]+\(IS\)[\s\n]+that[\s\n]+is[\s\n]+provided[\s\n]+for[\s\n]+USG\-authorized[\s\n]+use[\s\n]+only\.(?:[\n]+|(?:\\n)+)(?:[\n]+|(?:\\n)+)By[\s\n]+using[\s\n]+this[\s\n]+IS[\s\n]+\(which[\s\n]+includes[\s\n]+any[\s\n]+device[\s\n]+attached[\s\n]+to[\s\n]+this[\s\n]+IS\),[\s\n]+you[\s\n]+consent[\s\n]+to[\s\n]+the[\s\n]+following[\s\n]+conditions\:(?:[\n]+|(?:\\n)+)(?:[\n]+|(?:\\n)+)\-The[\s\n]+USG[\s\n]+routinely[\s\n]+intercepts[\s\n]+and[\s\n]+monitors[\s\n]+communications[\s\n]+on[\s\n]+this[\s\n]+IS[\s\n]+for[\s\n]+purposes[\s\n]+including,[\s\n]+but[\s\n]+not[\s\n]+limited[\s\n]+to,[\s\n]+penetration[\s\n]+testing,[\s\n]+COMSEC[\s\n]+monitoring,[\s\n]+network[\s\n]+operations[\s\n]+and[\s\n]+defense,[\s\n]+personnel[\s\n]+misconduct[\s\n]+\(PM\),[\s\n]+law[\s\n]+enforcement[\s\n]+\(LE\),[\s\n]+and[\s\n]+counterintelligence[\s\n]+\(CI\)[\s\n]+investigations\.(?:[\n]+|(?:\\n)+)(?:[\n]+|(?:\\n)+)\-At[\s\n]+any[\s\n]+time,[\s\n]+the[\s\n]+USG[\s\n]+may[\s\n]+inspect[\s\n]+and[\s\n]+seize[\s\n]+data[\s\n]+stored[\s\n]+on[\s\n]+this[\s\n]+IS\.(?:[\n]+|(?:\\n)+)(?:[\n]+|(?:\\n)+)\-Communications[\s\n]+using,[\s\n]+or[\s\n]+data[\s\n]+stored[\s\n]+on,[\s\n]+this[\s\n]+IS[\s\n]+are[\s\n]+not[\s\n]+private,[\s\n]+are[\s\n]+subject[\s\n]+to[\s\n]+routine[\s\n]+monitoring,[\s\n]+interception,[\s\n]+and[\s\n]+search,[\s\n]+and[\s\n]+may[\s\n]+be[\s\n]+disclosed[\s\n]+or[\s\n]+used[\s\n]+for[\s\n]+any[\s\n]+USG\-authorized[\s\n]+purpose\.(?:[\n]+|(?:\\n)+)(?:[\n]+|(?:\\n)+)\-This[\s\n]+IS[\s\n]+includes[\s\n]+security[\s\n]+measures[\s\n]+\(e\.g\.,[\s\n]+authentication[\s\n]+and[\s\n]+access[\s\n]+controls\)[\s\n]+to[\s\n]+protect[\s\n]+USG[\s\n]+interests\-\-not[\s\n]+for[\s\n]+your[\s\n]+personal[\s\n]+benefit[\s\n]+or[\s\n]+privacy\.(?:[\n]+|(?:\\n)+)(?:[\n]+|(?:\\n)+)\-Notwithstanding[\s\n]+the[\s\n]+above,[\s\n]+using[\s\n]+this[\s\n]+IS[\s\n]+does[\s\n]+not[\s\n]+constitute[\s\n]+consent[\s\n]+to[\s\n]+PM,[\s\n]+LE[\s\n]+or[\s\n]+CI[\s\n]+investigative[\s\n]+searching[\s\n]+or[\s\n]+monitoring[\s\n]+of[\s\n]+the[\s\n]+content[\s\n]+of[\s\n]+privileged[\s\n]+communications,[\s\n]+or[\s\n]+work[\s\n]+product,[\s\n]+related[\s\n]+to[\s\n]+personal[\s\n]+representation[\s\n]+or[\s\n]+services[\s\n]+by[\s\n]+attorneys,[\s\n]+psychotherapists,[\s\n]+or[\s\n]+clergy,[\s\n]+and[\s\n]+their[\s\n]+assistants\.[\s\n]+Such[\s\n]+communications[\s\n]+and[\s\n]+work[\s\n]+product[\s\n]+are[\s\n]+private[\s\n]+and[\s\n]+confidential\.[\s\n]+See[\s\n]+User[\s\n]+Agreement[\s\n]+for[\s\n]+details\.(?:[\n]+|(?:\\n)+)(?:[\n]+|(?:\\n)+)Do[\s\n]+you[\s\n]+agree\?[\s\n]+\[y\/N\][\s\n]+"[\s\n]+yn(?:[\n]+|(?:\\n)+)[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+case[\s\n]+\$yn[\s\n]+in(?:[\n]+|(?:\\n)+)[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+\[Yy\]\*[\s\n]+\)[\s\n]+break[\s\n]+;;(?:[\n]+|(?:\\n)+)[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+\[Nn\]\*[\s\n]+\)[\s\n]+exit[\s\n]+1[\s\n]+;;(?:[\n]+|(?:\\n)+)[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+[\s\n]+esac(?:[\n]+|(?:\\n)+)[\s\n]+[\s\n]+[\s\n]+[\s\n]+done(?:[\n]+|(?:\\n)+)fi(?:[\n]+|(?:\\n)+)$</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_hashing_algorithm">SHA512|YESCRYPT</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_hashing_algorithm_pam">yescrypt</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_passwords_pam_faillock_deny">4</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_passwords_pam_faillock_dir">/var/run/faillock</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_passwords_pam_faillock_fail_interval">900</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_passwords_pam_faillock_root_unlock_time">60</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_passwords_pam_faillock_unlock_time">900</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_delay">4000000</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_remember">24</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_dcredit">-1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_dictcheck">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_difok">2</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_enforcing">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_lcredit">-1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_maxrepeat">3</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_maxsequence">3</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_minclass">4</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_minlen">14</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_ocredit">-1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_retry">3</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_ucredit">-1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_account_disable_post_pw_expiration">45</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_maximum_age_login_defs">365</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_minimum_age_login_defs">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_password_warn_age_login_defs">7</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_password_pam_unix_rounds">5000</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_pam_wheel_group_for_su">sugroup</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_max_concurrent_login_sessions">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_tmout">900</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_user_initialization_files_regex">^\.[\w\- ]+$</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_accounts_user_umask">027</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_apparmor_mode">keep_existing_mode</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_journal_upload_server_certificate_file">/etc/pki/systemd/certs/journal-upload.pem</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_journal_upload_server_key_file">/etc/pki/systemd/private/journal-upload.pem</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_journal_upload_server_trusted_certificate_file">/etc/pki/systemd/ca/trusted.pem</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_journal_upload_url">remotelogserver</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_rsyslog_remote_loghost_address">logcollector</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_network_filtering_service">ufw</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv6_conf_all_accept_ra_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv6_conf_all_accept_redirects_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv6_conf_all_accept_source_route_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv6_conf_all_forwarding_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv6_conf_default_accept_ra_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv6_conf_default_accept_redirects_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv6_conf_default_accept_source_route_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_all_accept_redirects_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_all_accept_source_route_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_all_log_martians_value">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_all_rp_filter_value">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_all_secure_redirects_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_default_accept_redirects_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_default_accept_source_route_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_default_log_martians_value">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_default_rp_filter_value">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_conf_default_secure_redirects_value">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_icmp_echo_ignore_broadcasts_value">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_icmp_ignore_bogus_error_responses_value">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_net_ipv4_tcp_syncookies_value">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_nftables_base_chain_hooks">input,forward,output</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_nftables_base_chain_names">input,forward,output</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_nftables_base_chain_policies">accept,accept,accept</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_nftables_base_chain_priorities">0,0,0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_nftables_base_chain_types">filter,filter,filter</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_nftables_family">inet</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_nftables_master_config_file">/etc/nftables.conf</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_nftables_table">filter</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sysctl_kernel_yama_ptrace_scope_value">1</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_postfix_inet_interfaces">loopback-only</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_multiple_time_pools">0.ubuntu.pool.ntp.org,1.ubuntu.pool.ntp.org,2.ubuntu.pool.ntp.org,3.ubuntu.pool.ntp.org</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_multiple_time_servers">0.ubuntu.pool.ntp.org,1.ubuntu.pool.ntp.org,2.ubuntu.pool.ntp.org,3.ubuntu.pool.ntp.org</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_time_service_set_maxpoll">10</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_timesync_service">systemd-timesyncd</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_ssh_approved_macs">hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sshd_approved_ciphers">aes256-gcm@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sshd_approved_macs">hmac-sha2-512,hmac-sha2-256,hmac-sha1,hmac-sha1-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sshd_idle_timeout_value">300</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sshd_max_auth_tries_value">4</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sshd_required">0</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sshd_strong_kex">sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_sshd_strong_macs">hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_sshd_max_sessions">10</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_sshd_set_keepalive">3</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_sshd_set_login_grace_time">60</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_sshd_set_maxstartups">10:30:60</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_audit_backlog_limit">8192</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_audispd_remote_server">logcollector</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_auditd_action_mail_acct">root</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_auditd_admin_space_left_action">halt</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_auditd_disk_error_action">syslog|single|halt</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_auditd_disk_full_action">halt|single</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_auditd_max_log_file">6</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_auditd_max_log_file_action">keep_logs</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_auditd_space_left_action">email</set-value>
+    <set-value idref="xccdf_org.ssgproject.content_value_var_auditd_space_left_percentage">25</set-value>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_partition_for_home" role="full" time="2026-12-06T20:30:31+10:00" severity="low" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_partition_for_var" role="full" time="2026-12-06T20:30:31+10:00" severity="low" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_partition_for_var_log" role="full" time="2026-12-06T20:30:31+10:00" severity="low" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_partition_for_var_log_audit" role="full" time="2026-12-06T20:30:31+10:00" severity="low" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_partition_for_var_tmp" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_dconf_gnome_disable_user_list" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_dconf_gnome_disable_automount_open" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_sudo_require_authentication" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_accounts_password_pam_retry" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_accounts_password_pam_ucredit" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_account_temp_expire_date" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_accounts_password_set_min_life_existing" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_accounts_set_post_pw_existing" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_accounts_max_concurrent_login_sessions" role="full" time="2026-12-06T20:30:31+10:00" severity="low" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_accounts_user_dot_group_ownership" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>fail</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_package_apparmor_installed" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_all_apparmor_profiles_enforced" role="full" time="2026-12-06T20:30:31+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_grub2_password" role="full" time="2026-12-06T20:30:31+10:00" severity="high" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_grub2_uefi_password" role="full" time="2026-12-06T20:30:31+10:00" severity="high" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_set_ipv6_loopback_traffic" role="full" time="2026-12-06T20:30:38+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_set_iptables_default_rule" role="full" time="2026-12-06T20:30:38+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_icmp_echo_ignore_broadcasts" role="full" time="2026-12-06T20:30:38+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward" role="full" time="2026-12-06T20:30:38+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_nftables_rules_permanent" role="full" time="2026-12-06T20:30:42+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_set_nftables_loopback_traffic" role="full" time="2026-12-06T20:30:42+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_set_nftables_table" role="full" time="2026-12-06T20:30:42+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_ufw_rules_for_open_ports" role="full" time="2026-12-06T20:30:43+10:00" severity="medium" weight="1.000000">
+      <result>fail</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_file_owner_var_log_lastlog" role="full" time="2026-12-06T20:30:47+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_file_ownerships_var_log_landscape" role="full" time="2026-12-06T20:30:47+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_kernel_module_overlayfs_disabled" role="full" time="2026-12-06T20:30:47+10:00" severity="low" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_kernel_module_udf_disabled" role="full" time="2026-12-06T20:30:47+10:00" severity="low" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_mount_option_home_nodev" role="full" time="2026-12-06T20:30:47+10:00" severity="unknown" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_mount_option_home_nosuid" role="full" time="2026-12-06T20:30:47+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_mount_option_var_log_noexec" role="full" time="2026-12-06T20:30:47+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_mount_option_var_nosuid" role="full" time="2026-12-06T20:30:47+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_file_owner_cron_d" role="full" time="2026-12-06T20:30:49+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_package_rsync_removed" role="full" time="2026-12-06T20:30:59+10:00" severity="medium" weight="1.000000">
+      <result>fail</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_service_rsyncd_disabled" role="full" time="2026-12-06T20:31:00+10:00" severity="medium" weight="1.000000">
+      <result>fail</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_package_tftp-server_removed" role="full" time="2026-12-06T20:31:02+10:00" severity="high" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_audit_rules_dac_modification_lchown" role="full" time="2026-12-06T20:31:05+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_audit_rules_file_deletion_events_rename" role="full" time="2026-12-06T20:31:05+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_audit_rules_file_deletion_events_unlink" role="full" time="2026-12-06T20:31:05+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_create" role="full" time="2026-12-06T20:31:05+10:00" severity="medium" weight="1.000000">
+      <result>notapplicable</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_audit_rules_privileged_commands_usermod" role="full" time="2026-12-06T20:31:05+10:00" severity="medium" weight="1.000000">
+      <result>pass</result>
+      </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_auditd_data_disk_error_action" role="full" time="2026-12-06T20:31:05+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_auditd_data_disk_full_action" role="full" time="2026-12-06T20:31:05+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_auditd_data_retention_admin_space_left_action" role="full" time="2026-12-06T20:31:05+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_auditd_data_retention_space_left_action" role="full" time="2026-12-06T20:31:05+10:00" severity="medium" weight="1.000000">
+      <result>notselected</result>
+    </rule-result>
+    </TestResult>
+</Benchmark>

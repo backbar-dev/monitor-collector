@@ -1,0 +1,42 @@
+# The OpenSCAP result each selected rule of the tailored CIS Level 2 profile
+# is expected to give on a server built by this scaffold. `make cis-scan`
+# and the weekly scan on each server compare a scan with this file; any
+# difference is reported. A pull request that changes the hardening updates
+# this file in the same pull request (docs/06, "Expected results").
+#
+# Columns, tab-separated: rule id, expected result, architecture ("any",
+# "x86_64" or "aarch64"), note. A rule whose only row names one architecture
+# can be judged only there. Regenerate the rows for one architecture with
+#   python3 scripts/cis/cis-results.py update RESULTS.xml ansible/cis/expected-results.tsv
+# which keeps the notes and the other architecture's rows.
+accounts_password_pam_ucredit	pass	any
+accounts_password_set_min_life_existing	pass	any
+accounts_set_post_pw_existing	pass	any
+accounts_user_dot_group_ownership	pass	any	A Lima VM differs here; see expected-lima.tsv.
+all_apparmor_profiles_enforced	pass	any
+audit_rules_dac_modification_lchown	pass	x86_64	The syscall exists only in the x86 tables, so the rule can be judged only on x86_64; production scans pass it.
+audit_rules_dac_modification_lchown	notapplicable	aarch64	The syscall exists only in the x86 tables, so the rule can be judged only on x86_64; production scans pass it.
+audit_rules_file_deletion_events_rename	pass	x86_64	The syscall exists only in the x86 tables, so the rule can be judged only on x86_64; production scans pass it.
+audit_rules_file_deletion_events_rename	notapplicable	aarch64	The syscall exists only in the x86 tables, so the rule can be judged only on x86_64; production scans pass it.
+audit_rules_file_deletion_events_unlink	pass	x86_64	The syscall exists only in the x86 tables, so the rule can be judged only on x86_64; production scans pass it.
+audit_rules_file_deletion_events_unlink	notapplicable	aarch64	The syscall exists only in the x86 tables, so the rule can be judged only on x86_64; production scans pass it.
+audit_rules_kernel_module_loading_create	pass	x86_64	The syscall exists only in the x86 tables, so the rule can be judged only on x86_64; production scans pass it.
+audit_rules_kernel_module_loading_create	notapplicable	aarch64	The syscall exists only in the x86 tables, so the rule can be judged only on x86_64; production scans pass it.
+audit_rules_privileged_commands_usermod	pass	any
+dconf_gnome_disable_automount_open	notapplicable	any
+dconf_gnome_disable_user_list	notapplicable	any
+file_owner_cron_d	pass	any
+file_owner_var_log_lastlog	pass	any
+file_ownerships_var_log_landscape	pass	any
+kernel_module_udf_disabled	pass	any
+mount_option_home_nodev	notapplicable	any
+mount_option_home_nosuid	notapplicable	any
+mount_option_var_log_noexec	notapplicable	any
+mount_option_var_nosuid	notapplicable	any
+package_apparmor_installed	pass	any
+package_rsync_removed	pass	any	A Lima VM differs here; see expected-lima.tsv.
+service_rsyncd_disabled	pass	any	A Lima VM differs here; see expected-lima.tsv.
+set_iptables_default_rule	notapplicable	any
+set_ipv6_loopback_traffic	notapplicable	any
+sysctl_net_ipv4_icmp_echo_ignore_broadcasts	pass	any
+ufw_rules_for_open_ports	pass	any

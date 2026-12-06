@@ -1,0 +1,170 @@
+package host
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
+)
+
+// Container is what the collector learns about one container. Only the
+// Compose project and service labels are read from Docker's metadata; the
+// rest of that file (the environment, mounts and command) is never kept.
+type Container struct {
+	ID       string
+	Project  string
+	Service  string
+	Running  bool
+	Restarts int
+	// From the container's cgroup, when it is running.
+	MemoryBytes uint64
+	HasMemory   bool
+	OOMKills    uint64
+}
+
+// MaxContainers bounds how many containers one run reads.
+const MaxContainers = 300
+
+var idRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// The parts of config.v2.json the collector decodes. Everything else in the
+// file, including the environment, is skipped by the decoder.
+type dockerMeta struct {
+	State struct {
+		Running bool `json:"Running"`
+	} `json:"State"`
+	RestartCount int `json:"RestartCount"`
+	Config       struct {
+		Labels map[string]string `json:"Labels"`
+	} `json:"Config"`
+}
+
+// ReadContainers lists containers from dockerRoot/containers and joins each
+// to its cgroup under cgroupRoot. It supports both cgroup v2 layouts Docker
+// uses: system.slice/docker-<id>.scope (the systemd driver) and docker/<id>
+// (the cgroupfs driver).
+func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
+	dir := filepath.Join(dockerRoot, "containers")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	cg := cgroupDirs(cgroupRoot)
+	var out []Container
+	for _, e := range entries {
+		id := e.Name()
+		if !idRe.MatchString(id) || !e.IsDir() {
+			continue
+		}
+		if len(out) >= MaxContainers {
+			break
+		}
+		data, err := bounded.ReadFile(filepath.Join(dir, id, "config.v2.json"), 1<<20)
+		if err != nil {
+			continue
+		}
+		var m dockerMeta
+		if json.Unmarshal(data, &m) != nil {
+			continue
+		}
+		c := Container{
+			ID:       id,
+			Project:  m.Config.Labels["com.docker.compose.project"],
+			Service:  m.Config.Labels["com.docker.compose.service"],
+			Running:  m.State.Running,
+			Restarts: m.RestartCount,
+		}
+		if p, ok := cg[id]; ok && c.Running {
+			c.MemoryBytes, c.HasMemory = workingSet(p)
+			c.OOMKills = oomKills(p)
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+var scopeRe = regexp.MustCompile(`^docker-([0-9a-f]{64})\.scope$`)
+
+// cgroupDirs maps container IDs to their cgroup directories, looking no more
+// than three levels down.
+func cgroupDirs(root string) map[string]string {
+	found := map[string]string{}
+	root = filepath.Clean(root)
+	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		depth := 0
+		if rel != "." {
+			depth = strings.Count(rel, string(filepath.Separator)) + 1
+		}
+		if depth > 3 {
+			return fs.SkipDir
+		}
+		name := d.Name()
+		if m := scopeRe.FindStringSubmatch(name); m != nil {
+			found[m[1]] = p
+			return fs.SkipDir
+		}
+		if idRe.MatchString(name) && filepath.Base(filepath.Dir(p)) == "docker" {
+			found[name] = p
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return found
+}
+
+// workingSet is memory.current less inactive file cache, which is what
+// `docker stats` reports and what the kernel would reclaim first.
+func workingSet(dir string) (uint64, bool) {
+	cur, err := readUint(filepath.Join(dir, "memory.current"))
+	if err != nil {
+		return 0, false
+	}
+	stat, err := bounded.ReadFile(filepath.Join(dir, "memory.stat"), 64<<10)
+	if err != nil {
+		return cur, true
+	}
+	inactive := statField(stat, "inactive_file")
+	if inactive > cur {
+		return cur, true
+	}
+	return cur - inactive, true
+}
+
+func oomKills(dir string) uint64 {
+	data, err := bounded.ReadFile(filepath.Join(dir, "memory.events"), 16<<10)
+	if err != nil {
+		return 0
+	}
+	return statField(data, "oom_kill")
+}
+
+func statField(data []byte, key string) uint64 {
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) == 2 && f[0] == key {
+			v, _ := strconv.ParseUint(f[1], 10, 64)
+			return v
+		}
+	}
+	return 0
+}
+
+func readUint(path string) (uint64, error) {
+	data, err := bounded.ReadFile(path, 64)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+}

@@ -1,0 +1,4 @@
+{"ID":"a000000000000000000000000000000000000000000000000000000000000000","Name":"/deploy-monitor-1","State":{"Running":true,"Pid":4242},"RestartCount":0,
+ "Config":{"Hostname":"vm-fixture-7","Env":["SECRET_KEY=fixture-not-a-real-secret","DATABASE_URL=sqlite:///data/app.db"],
+ "Labels":{"com.docker.compose.project":"deploy","com.docker.compose.service":"monitor","com.example.note":"/srv/data on 192.0.2.10"}},
+ "MountPoints":{"/data":{"Source":"/var/lib/docker/volumes/x/_data"}}}

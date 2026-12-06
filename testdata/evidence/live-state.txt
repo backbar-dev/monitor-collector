@@ -1,0 +1,13 @@
+PASS audit: the 93 loaded rules are the 93 in /etc/audit/audit.rules, rule by rule, locked (enabled 2): the full CIS L2 set
+PASS audit-merge: /etc/audit/audit.rules matches rules.d
+PASS sysctl: 69 settings match the running kernel
+PASS sshd: the running configuration has the scaffold's policy, also for deploy and admin
+PASS pam-stack: pam_faillock sits around pam_unix and a correct password reaches pam_permit
+PASS pam-cron: cron started 2 job(s) in the last two hours, with no credential failure in a day
+PASS pam-probe: a correct password succeeds, 4 wrong ones lock the account, a reset unlocks it
+PASS pam-session: a console login session opens and closes, and su accepts the password
+PASS motd: a static /etc/motd that names no OS, and pam_motd shows only that
+PASS firewall: ufw active, deny in/out/routed, no multicast discovery or surplus ICMPv6 accepted
+PASS apparmor: every loaded profile is in enforce mode (enforce=118)
+FAIL ssh-root: rc=255: Permission denied on 192.0.2.10
+PASS something-new: detail

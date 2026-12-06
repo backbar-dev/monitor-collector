@@ -1,0 +1,41 @@
+{
+ "schema": "backbar.monitor.collector-config/1",
+ "out_dir": "/var/lib/backbar-monitor/public",
+ "state_dir": "/var/lib/backbar-monitor/state",
+ "target_class": "live demo host",
+ "sample_interval_seconds": 30,
+ "keep_snapshots": 5,
+ "compose_project": "deploy",
+ "apps": [
+  {"name": "website", "title": "Website", "services": ["caddy", "orchestrator"]},
+  {"name": "monitor", "title": "Monitor", "services": ["monitor"]},
+  {"name": "gateway", "title": "Sign-in gateway", "services": ["auth"]}
+ ],
+ "disks": [{"label": "data volume", "path": "/"}],
+ "backups": [{"service": "monitor", "limit_hours": 26}],
+ "generic_accounts": ["deploy", "admin", "ubuntu"],
+ "sources": {
+  "proc_root": "/proc",
+  "cgroup_root": "/sys/fs/cgroup",
+  "docker_root": "/var/lib/docker",
+  "conformance": "/var/lib/vps-conformance/last.json",
+  "xccdf": [{
+   "suite": "cis-host",
+   "dir": "/var/lib/vps-notify/cis-scan",
+   "target_class": "live demo host",
+   "expected": "/usr/local/lib/vps-scaffold/cis/expected-results.tsv",
+   "tailoring": "/usr/local/lib/vps-scaffold/cis/tailoring.xml",
+   "rule_map": "/opt/deploy/scaffold/ansible/cis/rule-map.tsv",
+   "exception_groups": "/opt/deploy/scaffold/ansible/cis/exception-groups.tsv",
+   "arch": "x86_64"
+  }],
+  "live_state": "/var/lib/backbar-monitor/raw/live-state.txt",
+  "deploy_history": "/var/lib/vps-deploy/history",
+  "deploy_journal": "/run/backbar-monitor/deploy-journal.json",
+  "site_applied": "/var/lib/vps-site-applied",
+  "backup_stamps": "/var/lib/vps-backup/success",
+  "passwd_file": "/etc/passwd",
+  "machine_id": "/etc/machine-id"
+ },
+ "publish": {"backup_age": false, "release_ids": false}
+}

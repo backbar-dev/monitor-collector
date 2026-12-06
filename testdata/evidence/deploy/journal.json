@@ -1,0 +1,5 @@
+{"__REALTIME_TIMESTAMP":"1796432520000000","MESSAGE":"vps-deploy-probes: 4 site(s) answered as their access rules declare."}
+{"__REALTIME_TIMESTAMP":"1796463180000000","MESSAGE":"vps-deploy: the probes failed and the deploy changed no image or hook; rolling back to the previous release 1111111."}
+{"__REALTIME_TIMESTAMP":"1796463240000000","MESSAGE":"curl: (7) Failed to connect to vm-fixture-7.example.invalid port 443 from 192.0.2.10"}
+{"__REALTIME_TIMESTAMP":"1796523390000000","MESSAGE":"vps-deploy-probes: 5 site(s) answered as their access rules declare."}
+{"__REALTIME_TIMESTAMP":"1796523420000000","MESSAGE":[118,112,115]}

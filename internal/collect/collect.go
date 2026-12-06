@@ -1,0 +1,511 @@
+// Package collect runs one collection: it measures the host, reads the
+// evidence sources, and publishes one snapshot.
+package collect
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/backbar-dev/monitor-collector/internal/config"
+	"github.com/backbar-dev/monitor-collector/internal/history"
+	"github.com/backbar-dev/monitor-collector/internal/host"
+	"github.com/backbar-dev/monitor-collector/internal/snapshot"
+	"github.com/backbar-dev/monitor-collector/internal/sources"
+	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
+)
+
+// Version is the collector's version, published in every snapshot.
+var Version = "0.1.0"
+
+// Name is the collector's name in the snapshot.
+const Name = "monitor-collector"
+
+// Suite is one entry in the catalogue of assurance suites. Every suite is
+// always listed, so a suite with no runs reads "not yet checked" instead of
+// disappearing.
+type Suite struct {
+	ID    string
+	Title string
+	Every time.Duration
+}
+
+// Catalogue is the fixed list of suites, in the order pages show them.
+var Catalogue = []Suite{
+	{"cis-host", "Ubuntu CIS host", 8 * 24 * time.Hour},
+	{"live-state", "Live-state checks", 8 * 24 * time.Hour},
+	{"conformance", "Scaffold conformance", 8 * 24 * time.Hour},
+	{"docker-host", "Docker host benchmark", 8 * 24 * time.Hour},
+	{"container-policy", "Container policy", 8 * 24 * time.Hour},
+	{"gateway", "Authentication (Interlock)", 8 * 24 * time.Hour},
+}
+
+// Options control one run.
+type Options struct {
+	Now   func() time.Time
+	Sleep func(time.Duration)
+}
+
+// Run collects and publishes one snapshot. It returns the snapshot's folder.
+func Run(cfg *config.Config, opt Options) (string, error) {
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	if opt.Sleep == nil {
+		opt.Sleep = time.Sleep
+	}
+	wallStart := time.Now()
+	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
+		return "", err
+	}
+	unlock, err := lock(cfg.StateDir)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+
+	now := opt.Now().UTC()
+	stamp := now.Format(time.RFC3339)
+	st := history.Load(cfg.StateDir)
+	src := cfg.Sources
+
+	sum := snapshot.Summary{
+		Schema: snapshot.Schema, Kind: snapshot.KindLive, GeneratedAt: stamp,
+		TargetClass: cfg.TargetClass, SampleInterval: cfg.SampleInterval,
+		Collector:        snapshot.Collector{Name: Name, Version: Version, Cost: st.Cost},
+		MemoryAccounting: "Available memory is the kernel's MemAvailable estimate, which counts reclaimable cache as available. App memory is each container's cgroup usage less its inactive file cache, as docker stats reports.",
+		CPUAccounting:    "CPU is the busy share of all cores together over the interval between two readings, so 1 means every core was busy.",
+		Disks:            []snapshot.Disk{},
+		Backups:          []snapshot.Backup{},
+	}
+	series := map[string]float64{}
+
+	// Memory.
+	if m, err := host.ReadMemory(src.ProcRoot); err == nil {
+		mib := func(k uint64) float64 { return math.Round(float64(k)/1024*10) / 10 }
+		sum.MemoryTotalMiB = snapshot.Measure(mib(m.TotalKiB), "MiB", "kernel meminfo", stamp)
+		sum.MemoryAvailableMiB = snapshot.Measure(mib(m.AvailableKiB), "MiB", "kernel meminfo", stamp)
+		sum.SwapTotalMiB = snapshot.Measure(mib(m.SwapTotalKiB), "MiB", "kernel meminfo", stamp)
+		sum.SwapUsedMiB = snapshot.Measure(mib(m.SwapTotalKiB-m.SwapFreeKiB), "MiB", "kernel meminfo", stamp)
+		series["memory_available_mib"] = mib(m.AvailableKiB)
+		series["swap_used_mib"] = mib(m.SwapTotalKiB - m.SwapFreeKiB)
+	} else {
+		gap := snapshot.Gap(snapshot.Unavailable, "MiB", "kernel meminfo", "The kernel's memory figures could not be read.")
+		sum.MemoryTotalMiB, sum.MemoryAvailableMiB, sum.SwapTotalMiB, sum.SwapUsedMiB = gap, gap, gap, gap
+	}
+
+	// CPU: the share since the previous run, or over one second when there
+	// is no recent previous reading.
+	cores := 0
+	cpuGap := snapshot.Gap(snapshot.Unavailable, "share of all cores", "kernel stat", "The kernel's CPU counters could not be read.")
+	sum.CPUBusyShare, sum.CPUCores = cpuGap, snapshot.Gap(snapshot.Unavailable, "cores", "kernel stat", "The kernel's CPU counters could not be read.")
+	if t1, n, err := host.ReadCPU(src.ProcRoot); err == nil {
+		cores = n
+		sum.CPUCores = snapshot.Measure(float64(n), "cores", "kernel stat", stamp)
+		prev := host.CPUTimes{Busy: st.CPUBusy, Total: st.CPUTotal}
+		window := now.Unix() - st.CPUAt
+		if st.CPUAt == 0 || window <= 0 || window > 600 {
+			opt.Sleep(time.Second)
+			prev = t1
+			t1, _, err = host.ReadCPU(src.ProcRoot)
+			window = 1
+		}
+		if err == nil {
+			if share, ok := host.BusyShare(prev, t1); ok {
+				m := snapshot.Measure(math.Round(share*1000)/1000, "share of all cores", "kernel stat", stamp)
+				m.WindowSeconds = int(window)
+				sum.CPUBusyShare = m
+				series["cpu_busy_share"] = *m.Value
+			}
+			st.CPUBusy, st.CPUTotal, st.CPUAt = t1.Busy, t1.Total, opt.Now().Unix()
+		}
+	}
+
+	// Load.
+	if l, err := host.ReadLoad(src.ProcRoot); err == nil {
+		sum.Load1 = snapshot.Measure(l.One, "load", "kernel loadavg", stamp)
+		sum.Load5 = snapshot.Measure(l.Five, "load", "kernel loadavg", stamp)
+		sum.Load15 = snapshot.Measure(l.Fifteen, "load", "kernel loadavg", stamp)
+		if cores > 0 {
+			pc := math.Round(l.One/float64(cores)*100) / 100
+			sum.Load1PerCore = snapshot.Measure(pc, "load per core", "kernel loadavg", stamp)
+			series["load_1m_per_core"] = pc
+		} else {
+			sum.Load1PerCore = snapshot.Gap(snapshot.Unavailable, "load per core", "kernel loadavg", "The core count could not be read.")
+		}
+	} else {
+		g := snapshot.Gap(snapshot.Unavailable, "load", "kernel loadavg", "The load average could not be read.")
+		sum.Load1, sum.Load5, sum.Load15, sum.Load1PerCore = g, g, g, g
+	}
+
+	// Disks.
+	for i, d := range cfg.Disks {
+		disk := snapshot.Disk{Label: d.Label}
+		if u, err := host.ReadDisk(d.Path); err == nil && u.TotalBytes > 0 {
+			gib := func(b uint64) float64 { return math.Round(float64(b)/(1<<30)*100) / 100 }
+			share := math.Round(float64(u.UsedBytes)/float64(u.TotalBytes)*1000) / 1000
+			disk.UsedShare = snapshot.Measure(share, "share", "statfs", stamp)
+			disk.UsedGiB = snapshot.Measure(gib(u.UsedBytes), "GiB", "statfs", stamp)
+			disk.TotalGiB = snapshot.Measure(gib(u.TotalBytes), "GiB", "statfs", stamp)
+			if u.Inodes > 0 {
+				disk.InodesUsedShare = snapshot.Measure(math.Round(float64(u.Inodes-u.InodesFree)/float64(u.Inodes)*1000)/1000, "share", "statfs", stamp)
+			} else {
+				disk.InodesUsedShare = snapshot.Gap(snapshot.NotMeasured, "share", "statfs", "This filesystem does not count inodes.")
+			}
+			if i == 0 {
+				series["disk_used_share"] = share
+			}
+		} else {
+			g := snapshot.Gap(snapshot.Unavailable, "", "statfs", "The filesystem could not be measured.")
+			disk.UsedShare, disk.UsedGiB, disk.TotalGiB, disk.InodesUsedShare = g, g, g, g
+		}
+		sum.Disks = append(sum.Disks, disk)
+	}
+
+	// Containers and apps.
+	services := snapshot.Services{
+		Schema: snapshot.Schema, Kind: snapshot.KindLive, GeneratedAt: stamp, MeasuredAt: stamp,
+		Status: snapshot.Measured, Source: "cgroup v2 and container metadata",
+		MemoryAccounting: sum.MemoryAccounting, Apps: []snapshot.App{},
+	}
+	containers, cerr := host.ReadContainers(src.DockerRoot, src.CgroupRoot)
+	if src.DockerRoot == "" || cerr != nil {
+		services.Status = snapshot.Unavailable
+		reason := "Container metadata could not be read."
+		g := snapshot.Gap(snapshot.Unavailable, "containers", "cgroup v2", reason)
+		sum.ContainersRunning, sum.AppsRunning = g, g
+		services.Other.MemoryMiB = snapshot.Gap(snapshot.Unavailable, "MiB", "cgroup v2", reason)
+		for _, a := range cfg.Apps {
+			services.Apps = append(services.Apps, snapshot.App{Name: a.Name, Title: a.Title, Status: snapshot.Unavailable,
+				MemoryMiB: snapshot.Gap(snapshot.Unavailable, "MiB", "cgroup v2", reason),
+				Restarts:  snapshot.Gap(snapshot.Unavailable, "restarts", "container metadata", reason),
+				OOMKills:  snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", reason)})
+		}
+	} else {
+		appsRunning, running := appSummaries(cfg, containers, stamp, &services)
+		sum.ContainersRunning = snapshot.Measure(float64(running), "containers", "container metadata", stamp)
+		sum.AppsRunning = snapshot.Measure(float64(appsRunning), "apps", "container metadata", stamp)
+		series["containers_running"] = float64(running)
+	}
+
+	// Traffic is not sampled yet; the pages say so rather than show a number.
+	notYet := "Request aggregates from the proxy's log are not collected yet."
+	sum.RequestRate = snapshot.Gap(snapshot.NotMeasured, "requests per second", "proxy access log", notYet)
+	sum.LatencyP95 = snapshot.Gap(snapshot.NotMeasured, "ms", "proxy access log", notYet)
+	sum.ErrorShare = snapshot.Gap(snapshot.NotMeasured, "share", "proxy access log", notYet)
+
+	// Backups.
+	sum.BackupsStatus = snapshot.NotPublished
+	if cfg.Publish.BackupAge && src.BackupStamps != "" && len(cfg.Backups) > 0 {
+		names := make([]string, len(cfg.Backups))
+		for i, b := range cfg.Backups {
+			names[i] = b.Service
+		}
+		if ages, err := sources.ReadBackups(src.BackupStamps, names); err == nil {
+			sum.BackupsStatus = snapshot.Measured
+			for i, a := range ages {
+				b := snapshot.Backup{Service: a.Service, LimitHours: cfg.Backups[i].LimitHours}
+				if a.Found {
+					h := math.Floor(now.Sub(a.Last).Hours())
+					if h < 0 {
+						h = 0
+					}
+					b.AgeHours = snapshot.Measure(h, "hours, rounded down", "backup success stamps", stamp)
+					b.Fresh = snapshot.B(h < float64(b.LimitHours))
+				} else {
+					b.AgeHours = snapshot.Gap(snapshot.Unavailable, "hours", "backup success stamps", "No successful backup is recorded.")
+					b.Fresh = snapshot.B(false)
+				}
+				sum.Backups = append(sum.Backups, b)
+			}
+		} else {
+			sum.BackupsStatus = snapshot.Unavailable
+		}
+	}
+
+	// History.
+	st.Add(now, series)
+	hist := snapshot.History{
+		Schema: snapshot.Schema, Kind: snapshot.KindLive, GeneratedAt: stamp,
+		TimeUnit: "Unix seconds, UTC", Source: "the collector's own samples",
+		Windows: st.Publish(cfg.SampleInterval),
+	}
+
+	// Assurance.
+	arch, err := history.OpenArchive(cfg.StateDir)
+	if err != nil {
+		return "", err
+	}
+	attempts := arch.LoadAttempts()
+	prints := arch.LoadFingerprints()
+	targets := map[string]string{}
+	try := func(suite string, configured bool, path string, parse func() (*snapshot.Run, error)) {
+		if !configured {
+			return
+		}
+		info, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			attempts[suite] = snapshot.Attempt{At: stamp, Outcome: "no results on the host"}
+			delete(prints, suite)
+			return
+		}
+		// An unchanged source was collected already; read it again only
+		// when its size or modification time changes.
+		fp := ""
+		if err == nil {
+			fp = fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
+			if prev, ok := attempts[suite]; ok && prev.Outcome == "collected" && prints[suite] == fp {
+				attempts[suite] = snapshot.Attempt{At: stamp, Outcome: "collected"}
+				return
+			}
+		}
+		delete(prints, suite)
+		run, err := parse()
+		if err != nil {
+			attempts[suite] = snapshot.Attempt{At: stamp, Outcome: snapshot.OutcomeRefused, Reason: reasonFor(err)}
+			fmt.Fprintf(os.Stderr, "monitor-collector: %s: %v\n", suite, err)
+			return
+		}
+		if err := arch.Put(run); err != nil {
+			attempts[suite] = snapshot.Attempt{At: stamp, Outcome: snapshot.OutcomeRefused, Reason: "The run could not be stored."}
+			return
+		}
+		attempts[suite] = snapshot.Attempt{At: stamp, Outcome: "collected"}
+		prints[suite] = fp
+	}
+	catalogue := append([]Suite(nil), Catalogue...)
+	for _, x := range src.XCCDF {
+		x := x
+		known := false
+		for _, s := range catalogue {
+			known = known || s.ID == x.Suite
+		}
+		if !known {
+			catalogue = append(catalogue, Suite{x.Suite, "OpenSCAP scan", 8 * 24 * time.Hour})
+		}
+		targets[x.Suite] = x.TargetClass
+		results := sources.XCCDFResults(x.Dir)
+		try(x.Suite, true, results, func() (*snapshot.Run, error) {
+			return sources.ParseXCCDF(sources.XCCDFInput{
+				Suite: x.Suite, ResultsPath: results, TargetClass: x.TargetClass,
+				ExpectedPath: x.Expected, TailoringPath: x.Tailoring, RuleMapPath: x.RuleMap,
+				ExceptionGroups: x.ExceptionGroups, SiteApplied: src.SiteApplied, Arch: x.Arch,
+			}, now)
+		})
+	}
+	targets["live-state"] = src.LiveStateTargetClass
+	try("live-state", src.LiveState != "", src.LiveState, func() (*snapshot.Run, error) {
+		return sources.ParseLiveState(src.LiveState, src.LiveStateTargetClass, now)
+	})
+	targets["conformance"] = cfg.TargetClass
+	try("conformance", src.Conformance != "", src.Conformance, func() (*snapshot.Run, error) {
+		return sources.ParseConformance(src.Conformance, cfg.TargetClass, now)
+	})
+
+	b := snapshot.NewBuilder(guard(cfg))
+	index := snapshot.Index{Schema: snapshot.Schema, Kind: snapshot.KindAssuranceIndex, GeneratedAt: stamp, Suites: []snapshot.SuiteEntry{}}
+	for _, s := range catalogue {
+		e := snapshot.SuiteEntry{Suite: s.ID, Title: s.Title, EvidenceKind: snapshot.KindAssuranceRun,
+			TargetClass: targets[s.ID], Status: "not yet checked", ExpectedEvery: int(s.Every.Seconds()), Runs: []snapshot.RunRef{}}
+		if a, ok := attempts[s.ID]; ok {
+			a := a
+			e.LastAttempt = &a
+		}
+		for i, r := range arch.Runs(s.ID, now) {
+			ref := snapshot.RunRef{RunID: r.RunID, Completed: r.Completed, Outcome: r.Outcome, Counts: r.Counts,
+				Superseded: i > 0, Path: "assurance/" + s.ID + "/" + r.RunID + ".json"}
+			if err := b.Add(ref.Path, r); err != nil {
+				return "", err
+			}
+			e.Runs = append(e.Runs, ref)
+			if e.LastSuccess == nil && r.Outcome == snapshot.OutcomeCompleted {
+				rc := ref
+				e.LastSuccess = &rc
+				e.TargetClass = r.TargetClass
+			}
+		}
+		if len(e.Runs) > 0 {
+			e.Status = "collected"
+		}
+		index.Suites = append(index.Suites, e)
+	}
+	if err := arch.SaveAttempts(attempts); err != nil {
+		return "", err
+	}
+	if err := arch.SaveFingerprints(prints); err != nil {
+		return "", err
+	}
+
+	// Deployments.
+	deps, err := sources.ParseDeployments(src.DeployHistory, src.DeployJournal, cfg.Publish.ReleaseIDs, now)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "monitor-collector: deployments: %v\n", err)
+		deps = &snapshot.Deployments{Schema: snapshot.Schema, Kind: snapshot.KindDeployments, GeneratedAt: stamp,
+			Status: snapshot.Unavailable, Source: "release switch history and deploy journal",
+			ReleaseIDs: "withheld", Deployments: []snapshot.Deployment{}}
+	}
+
+	for _, f := range []struct {
+		name string
+		v    any
+	}{{"summary.json", sum}, {"history.json", hist}, {"services.json", services}, {"deployments.json", deps}, {"assurance/index.json", index}} {
+		if err := b.Add(f.name, f.v); err != nil {
+			return "", err
+		}
+	}
+	out, err := b.Publish(cfg.OutDir, now, Name+" "+Version, cfg.KeepSnapshots)
+	if err != nil {
+		return "", err
+	}
+
+	// Record this run's cost for the next snapshot to publish.
+	if cpu, rss, err := host.SelfCost(); err == nil {
+		st.Cost = &snapshot.CollectorCost{Run: "previous", CPUMillis: math.Round(cpu*10) / 10,
+			MaxRSSMiB: math.Round(rss*10) / 10, WallMillis: math.Round(float64(time.Since(wallStart).Microseconds())/100) / 10,
+			MeasuredAt: opt.Now().UTC().Format(time.RFC3339)}
+	}
+	if err := st.Save(cfg.StateDir); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// appSummaries fills services.json from the containers and returns how many
+// allowlisted apps and containers are running.
+func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *snapshot.Services) (int, int) {
+	byService := map[string]int{}
+	for i, a := range cfg.Apps {
+		for _, s := range a.Services {
+			byService[s] = i
+		}
+	}
+	type acc struct {
+		running, total int
+		mem            uint64
+		memOK          bool
+		restarts, ooms uint64
+	}
+	accs := make([]acc, len(cfg.Apps))
+	var other acc
+	running := 0
+	for _, c := range cs {
+		if c.Running {
+			running++
+		}
+		i, ok := byService[c.Service]
+		if !ok || (cfg.ComposeProject != "" && c.Project != cfg.ComposeProject) {
+			if c.Running {
+				other.running++
+				other.mem += c.MemoryBytes
+				other.memOK = other.memOK || c.HasMemory
+			}
+			continue
+		}
+		a := &accs[i]
+		a.total++
+		a.restarts += uint64(c.Restarts)
+		a.ooms += c.OOMKills
+		if c.Running {
+			a.running++
+			if c.HasMemory {
+				a.mem += c.MemoryBytes
+				a.memOK = true
+			}
+		}
+	}
+	mib := func(b uint64) float64 { return math.Round(float64(b)/(1<<20)*10) / 10 }
+	appsRunning := 0
+	for i, a := range cfg.Apps {
+		x := accs[i]
+		app := snapshot.App{Name: a.Name, Title: a.Title, ContainersRunning: x.running, ContainersTotal: x.total}
+		switch {
+		case x.total == 0:
+			app.Status = "not found"
+		case x.running == 0:
+			app.Status = "not running"
+		default:
+			app.Status = "running"
+			appsRunning++
+		}
+		if x.memOK {
+			app.MemoryMiB = snapshot.Measure(mib(x.mem), "MiB", "cgroup v2", stamp)
+		} else {
+			app.MemoryMiB = snapshot.Gap(snapshot.Unavailable, "MiB", "cgroup v2", "No running container's memory could be read.")
+		}
+		if x.total > 0 {
+			app.Restarts = snapshot.Measure(float64(x.restarts), "restarts", "container metadata", stamp)
+			app.OOMKills = snapshot.Measure(float64(x.ooms), "kills", "cgroup v2", stamp)
+		} else {
+			app.Restarts = snapshot.Gap(snapshot.Unavailable, "restarts", "container metadata", "The app has no container on this host.")
+			app.OOMKills = snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", "The app has no container on this host.")
+		}
+		out.Apps = append(out.Apps, app)
+	}
+	out.Other.ContainersRunning = other.running
+	if other.memOK {
+		out.Other.MemoryMiB = snapshot.Measure(mib(other.mem), "MiB", "cgroup v2", stamp)
+	} else {
+		out.Other.MemoryMiB = snapshot.Gap(snapshot.NotMeasured, "MiB", "cgroup v2", "No other container is running.")
+	}
+	return appsRunning, running
+}
+
+// reasonFor turns a parse error into a fixed public sentence. The error
+// itself may name a path, so it goes only to the collector's own log.
+func reasonFor(err error) string {
+	switch {
+	case errors.Is(err, bounded.ErrTooLarge):
+		return "The results were larger than the collector accepts."
+	case errors.Is(err, sources.ErrMalformed):
+		return "The results were not in the expected format."
+	case errors.Is(err, fs.ErrPermission):
+		return "The collector was not allowed to read the results."
+	}
+	return "The results could not be read."
+}
+
+// guard builds the leak check from this host's identifiers.
+func guard(cfg *config.Config) snapshot.Guard {
+	var lits []string
+	if h, err := os.Hostname(); err == nil {
+		lits = append(lits, h)
+		if i := strings.IndexByte(h, '.'); i > 0 {
+			lits = append(lits, h[:i])
+		}
+	}
+	lits = append(lits, interfaceAddrs()...)
+	if cfg.Sources.MachineID != "" {
+		if data, err := bounded.ReadFile(cfg.Sources.MachineID, 128); err == nil {
+			if id := strings.TrimSpace(string(data)); id != "" {
+				lits = append(lits, id)
+			}
+		}
+	}
+	generic := map[string]bool{}
+	for _, g := range cfg.GenericAccounts {
+		generic[g] = true
+	}
+	if cfg.Sources.PasswdFile != "" {
+		if data, err := bounded.ReadFile(cfg.Sources.PasswdFile, 1<<20); err == nil {
+			sc := bufio.NewScanner(bytes.NewReader(data))
+			for sc.Scan() {
+				f := strings.Split(sc.Text(), ":")
+				if len(f) < 3 {
+					continue
+				}
+				uid, err := strconv.Atoi(f[2])
+				if err == nil && uid >= 1000 && uid < 65534 && !generic[f[0]] {
+					lits = append(lits, f[0])
+				}
+			}
+		}
+	}
+	return snapshot.Guard{Literals: lits}
+}

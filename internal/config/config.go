@@ -1,0 +1,180 @@
+// Package config reads the collector's settings, a JSON file owned by root.
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"regexp"
+
+	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
+)
+
+// Schema versions the configuration file.
+const Schema = "backbar.monitor.collector-config/1"
+
+// App is one app on the allowlist. Services are the Compose service names
+// whose containers belong to it.
+type App struct {
+	Name     string   `json:"name"`
+	Title    string   `json:"title"`
+	Services []string `json:"services"`
+}
+
+// Disk is one filesystem to measure, published by its label only.
+type Disk struct {
+	Label string `json:"label"`
+	Path  string `json:"path"`
+}
+
+// Backup is one backed-up service on the allowlist.
+type Backup struct {
+	Service    string `json:"service"`
+	LimitHours int    `json:"limit_hours"`
+}
+
+// XCCDF is one OpenSCAP results source: the weekly scan's folder on a
+// server, or a `make cis-scan` report folder from a test VM.
+type XCCDF struct {
+	Suite       string `json:"suite"`
+	Dir         string `json:"dir"`
+	TargetClass string `json:"target_class"`
+	// Expected is the scaffold's expected-results.tsv.
+	Expected string `json:"expected"`
+	// Tailoring is the tailoring file the scan used, hashed into the run.
+	Tailoring string `json:"tailoring"`
+	// RuleMap and ExceptionGroups are the scaffold's exception register.
+	RuleMap         string `json:"rule_map"`
+	ExceptionGroups string `json:"exception_groups"`
+	// Arch is the architecture the expected results are read for.
+	Arch string `json:"arch"`
+}
+
+// Sources names every raw input. An empty path means the source is not
+// collected on this host, and its suite is listed as not yet checked.
+type Sources struct {
+	ProcRoot             string  `json:"proc_root"`
+	CgroupRoot           string  `json:"cgroup_root"`
+	DockerRoot           string  `json:"docker_root"`
+	Conformance          string  `json:"conformance"`
+	XCCDF                []XCCDF `json:"xccdf"`
+	LiveState            string  `json:"live_state"`
+	LiveStateTargetClass string  `json:"live_state_target_class"`
+	DeployHistory        string  `json:"deploy_history"`
+	DeployJournal        string  `json:"deploy_journal"`
+	SiteApplied          string  `json:"site_applied"`
+	BackupStamps         string  `json:"backup_stamps"`
+	PasswdFile           string  `json:"passwd_file"`
+	MachineID            string  `json:"machine_id"`
+}
+
+// Publish holds the operator's choices about evidence the public access
+// matrix keeps for operators by default.
+type Publish struct {
+	BackupAge  bool `json:"backup_age"`
+	ReleaseIDs bool `json:"release_ids"`
+}
+
+// Config is the whole file.
+type Config struct {
+	Schema         string   `json:"schema"`
+	OutDir         string   `json:"out_dir"`
+	StateDir       string   `json:"state_dir"`
+	TargetClass    string   `json:"target_class"`
+	SampleInterval int      `json:"sample_interval_seconds"`
+	KeepSnapshots  int      `json:"keep_snapshots"`
+	ComposeProject string   `json:"compose_project"`
+	Apps           []App    `json:"apps"`
+	Disks          []Disk   `json:"disks"`
+	Backups        []Backup `json:"backups"`
+	// GenericAccounts are the scaffold's role accounts (deploy, admin),
+	// named in its public documentation, which the leak check allows.
+	GenericAccounts []string `json:"generic_accounts"`
+	Sources         Sources  `json:"sources"`
+	Publish         Publish  `json:"publish"`
+}
+
+var (
+	nameRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	labelRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 ,()-]{0,59}$`)
+	suiteRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+)
+
+// TargetClasses are the only target classes a run may carry.
+var TargetClasses = map[string]bool{
+	"live demo host":                true,
+	"live host":                     true,
+	"fresh test VM":                 true,
+	"CI build":                      true,
+	"deployed synthetic smoke test": true,
+}
+
+// Load reads and validates the file at path.
+func Load(path string) (*Config, error) {
+	data, err := bounded.ReadFile(path, 256<<10)
+	if err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var c Config
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	return &c, c.validate()
+}
+
+func (c *Config) validate() error {
+	if c.Schema != Schema {
+		return fmt.Errorf("config: schema must be %q", Schema)
+	}
+	if c.OutDir == "" || c.StateDir == "" {
+		return fmt.Errorf("config: out_dir and state_dir are required")
+	}
+	if !TargetClasses[c.TargetClass] {
+		return fmt.Errorf("config: target_class %q is not one of the known classes", c.TargetClass)
+	}
+	if c.SampleInterval < 10 || c.SampleInterval > 3600 {
+		return fmt.Errorf("config: sample_interval_seconds must be 10 to 3600")
+	}
+	if c.KeepSnapshots == 0 {
+		c.KeepSnapshots = 5
+	}
+	if len(c.Apps) > 50 || len(c.Disks) > 8 || len(c.Backups) > 50 || len(c.Sources.XCCDF) > 4 {
+		return fmt.Errorf("config: too many apps, disks, backups or scan sources")
+	}
+	seen := map[string]bool{}
+	for _, a := range c.Apps {
+		if !nameRe.MatchString(a.Name) || !labelRe.MatchString(a.Title) || seen[a.Name] {
+			return fmt.Errorf("config: app %q needs a unique lower-case name and a plain title", a.Name)
+		}
+		seen[a.Name] = true
+		for _, s := range a.Services {
+			if !nameRe.MatchString(s) {
+				return fmt.Errorf("config: app %s: service %q is not a plain name", a.Name, s)
+			}
+		}
+	}
+	for _, d := range c.Disks {
+		if !labelRe.MatchString(d.Label) || d.Path == "" {
+			return fmt.Errorf("config: disk %q needs a plain label and a path", d.Label)
+		}
+	}
+	for _, b := range c.Backups {
+		if !nameRe.MatchString(b.Service) || b.LimitHours < 1 {
+			return fmt.Errorf("config: backup %q needs a plain name and limit_hours", b.Service)
+		}
+	}
+	for _, x := range c.Sources.XCCDF {
+		if !suiteRe.MatchString(x.Suite) || !TargetClasses[x.TargetClass] || x.Dir == "" {
+			return fmt.Errorf("config: xccdf source %q needs a suite, a dir and a known target_class", x.Suite)
+		}
+	}
+	if c.Sources.LiveStateTargetClass == "" {
+		c.Sources.LiveStateTargetClass = c.TargetClass
+	}
+	if !TargetClasses[c.Sources.LiveStateTargetClass] {
+		return fmt.Errorf("config: live_state_target_class is not a known class")
+	}
+	return nil
+}
