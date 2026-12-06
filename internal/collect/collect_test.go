@@ -158,7 +158,7 @@ func TestSnapshotFromFixtures(t *testing.T) {
 		t.Errorf("cpu cores %v, load per core %v", *sum.CPUCores.Value, *sum.Load1PerCore.Value)
 	}
 	// The same counters twice give no change, so the share cannot be measured.
-	if sum.CPUBusyShare.Status != snapshot.Unavailable || sum.CPUBusyShare.Value != nil {
+	if sum.CPUBusyShare.Status != snapshot.Unavailable || sum.CPUBusyShare.Value != nil || !strings.Contains(sum.CPUBusyShare.Reason, "did not advance") {
 		t.Errorf("cpu share from identical counters: %+v", sum.CPUBusyShare)
 	}
 	if sum.RequestRate.Status != snapshot.NotMeasured || sum.RequestRate.Value != nil {

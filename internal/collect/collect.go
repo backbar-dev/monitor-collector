@@ -123,6 +123,9 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 				m.WindowSeconds = int(window)
 				sum.CPUBusyShare = m
 				series["cpu_busy_share"] = *m.Value
+			} else {
+				sum.CPUBusyShare = snapshot.Gap(snapshot.Unavailable, "share of all cores", "kernel stat",
+					"The CPU counters did not advance between two readings, so no share could be worked out.")
 			}
 			st.CPUBusy, st.CPUTotal, st.CPUAt = t1.Busy, t1.Total, opt.Now().Unix()
 		}
