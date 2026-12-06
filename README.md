@@ -65,7 +65,9 @@ one kind of evidence only. The manifest carries
   not applicable and accepted exception. An accepted exception keeps its
   underlying result and names its register section. A score is published
   only as a numerator and a denominator, with what was left out.
-- **A run is immutable.** Its ID is the suite, its completion time and the
+- **A run is immutable.** When a source is rewritten with the same
+  completion time, the run collected later is listed as the newest.
+- **Run IDs.** A run's ID is the suite, its completion time and the
   start of its source's SHA-256, so the same source always gives the same
   run. Runs are kept for a year, up to 26 per suite, and older ones are
   marked superseded.
@@ -132,15 +134,19 @@ Monitor app mounts `/var/lib/backbar-monitor/public` read-only. Nothing in
 this repository is deployed yet; the scaffold (Machine) is where the unit and
 its configuration will live.
 
-## Decisions for the owner
+## The owner's decisions (2026-12-07)
 
-1. Whether a server publishes backup age (`publish.backup_age`). The public
-   access matrix keeps it for operators, so it is off by default.
-2. Whether a server publishes release identifiers in its deploy record
-   (`publish.release_ids`), also kept for operators by default.
-3. Whether the live-state checks run on a timer on the demonstration host.
-   Today they run in the post-provision smoke test and `make cis-scan` only,
-   so the collector reads a saved copy.
+1. Each CIS rule's ID, title and result are public, including failing
+   rules, because anyone can run the same scan. Scanner messages, paths and
+   settings stay on the host.
+2. The demonstration publishes backup age and release identifiers, so the
+   example configuration sets `publish.backup_age` and
+   `publish.release_ids`. A server that leaves them out of its
+   configuration publishes neither.
+
+Still open: whether the live-state checks run on a timer on the
+demonstration host. Today they run in the post-provision smoke test and
+`make cis-scan` only, so the collector reads a saved copy.
 
 ## Commands
 

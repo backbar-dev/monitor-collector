@@ -83,7 +83,18 @@ func (a *Archive) Runs(suite string, now time.Time) []*snapshot.Run {
 		}
 		runs = append(runs, &r)
 	}
-	sort.Slice(runs, func(i, j int) bool { return completed(runs[i]).After(completed(runs[j])) })
+	// Newest first. Two runs can share a completion time when a source was
+	// rewritten in place; the one collected later supersedes the other.
+	sort.Slice(runs, func(i, j int) bool {
+		ci, cj := completed(runs[i]), completed(runs[j])
+		if !ci.Equal(cj) {
+			return ci.After(cj)
+		}
+		if runs[i].Collected != runs[j].Collected {
+			return runs[i].Collected > runs[j].Collected
+		}
+		return runs[i].RunID > runs[j].RunID
+	})
 	var keep []*snapshot.Run
 	for i, r := range runs {
 		if i >= MaxRunsKept || now.Sub(completed(r)) > RunRetention {

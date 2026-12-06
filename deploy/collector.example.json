@@ -12,7 +12,7 @@
   {"name": "gateway", "title": "Sign-in gateway", "services": ["auth"]}
  ],
  "disks": [{"label": "data volume", "path": "/"}],
- "backups": [{"service": "monitor", "limit_hours": 26}],
+ "backups": [{"service": "monitor", "limit_hours": 26}, {"service": "website", "limit_hours": 26}],
  "generic_accounts": ["deploy", "admin", "ubuntu"],
  "sources": {
   "proc_root": "/proc",
@@ -37,5 +37,5 @@
   "passwd_file": "/etc/passwd",
   "machine_id": "/etc/machine-id"
  },
- "publish": {"backup_age": false, "release_ids": false}
+ "publish": {"backup_age": true, "release_ids": true}
 }

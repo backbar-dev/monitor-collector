@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/backbar-dev/monitor-collector/internal/snapshot"
 )
 
 func TestTiersStayBounded(t *testing.T) {
@@ -43,3 +45,26 @@ func TestCorruptStateStartsAfresh(t *testing.T) {
 }
 
 func writeFile(p, s string) error { return os.WriteFile(p, []byte(s), 0o600) }
+
+// Two runs with one completion time: the one collected later is newest.
+func TestRunsTieBreakOnCollection(t *testing.T) {
+	a, err := OpenArchive(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := "2026-12-06T10:31:05Z"
+	for _, r := range []struct{ id, collected string }{
+		{"cis-host-2026-12-06T10-31-05Z-aaaaaa", "2026-12-06T21:43:00Z"},
+		{"cis-host-2026-12-06T10-31-05Z-111111", "2026-12-06T21:43:30Z"},
+	} {
+		run := &snapshot.Run{Schema: snapshot.Schema, Kind: snapshot.KindAssuranceRun, RunID: r.id, Suite: "cis-host",
+			Completed: &done, Collected: r.collected, Outcome: snapshot.OutcomeCompleted}
+		if err := a.Put(run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs := a.Runs("cis-host", time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC))
+	if len(runs) != 2 || runs[0].RunID != "cis-host-2026-12-06T10-31-05Z-111111" {
+		t.Errorf("newest is %s", runs[0].RunID)
+	}
+}
