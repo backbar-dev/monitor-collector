@@ -120,6 +120,19 @@ not a plain DNS name is refused whole. A limit the configuration does not
 set is `not set`, with no value. Nothing else in `config.v2.json` or
 `hostconfig.json` (the environment, mounts, ports, other labels) is read.
 
+### Signed-identity mode
+
+An app built on vps-app-kit from its C7 release prints, from its
+healthcheck, one line `gateway-assertion=<off|warn|enforce>`: the mode its
+router uses to check the sign-in service's signed identity. Docker keeps
+each healthcheck run's output in the container's state, and the collector
+reads only the newest run of the app's main container. When that run's
+output holds exactly one such line and ended within the last 15 minutes,
+`identity_check` is `{mode, reported_at}`; otherwise it is null, and Monitor
+shows "Not reported". A run that failed still reports the mode, since the
+line describes the router, not the health of the app. Nothing else from the
+output is kept or published.
+
 ### Evidence records
 
 Each file in `records_dir` holds one record. A record is decoded strictly
