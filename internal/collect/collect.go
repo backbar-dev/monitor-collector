@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -216,6 +217,13 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		threshold = traffic.MinThreshold
 	}
 	ts := traffic.Load(cfg.StateDir)
+	if ts.Fresh() {
+		// The state is new or was lost: never publish again an hour an
+		// earlier snapshot already published.
+		if end, ok := publishedTrafficEnd(cfg.OutDir); ok {
+			ts.Resume(end)
+		}
+	}
 	readOK := false
 	if src.CaddyAccessLog != "" {
 		hosts := map[string]string{}
@@ -660,4 +668,28 @@ func guard(cfg *config.Config) snapshot.Guard {
 		}
 	}
 	return snapshot.Guard{Literals: lits}
+}
+
+// publishedTrafficEnd is the latest window end in the traffic.json of the
+// snapshot out_dir/current points at, if there is one.
+func publishedTrafficEnd(outDir string) (time.Time, bool) {
+	data, err := bounded.ReadFile(filepath.Join(outDir, "current", "traffic.json"), snapshot.MaxFileBytes)
+	if err != nil {
+		return time.Time{}, false
+	}
+	var tr struct {
+		Windows []struct {
+			To string `json:"to"`
+		} `json:"windows"`
+	}
+	if json.Unmarshal(data, &tr) != nil {
+		return time.Time{}, false
+	}
+	var end time.Time
+	for _, w := range tr.Windows {
+		if t, err := time.Parse(time.RFC3339, w.To); err == nil && t.After(end) {
+			end = t
+		}
+	}
+	return end, !end.IsZero()
 }

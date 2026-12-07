@@ -144,17 +144,22 @@ func rvTrafficConsistency(t *testing.T, tr map[string]any, threshold float64, no
 // rvRow1h is one key's requests in the 1h view, or -1 when not published.
 func rvRow1h(t *testing.T, out, key string) float64 {
 	t.Helper()
-	w := rvWindow(t, rvDoc(t, out, "traffic.json"), "1h")
-	switch key {
-	case "other", "total":
-		return rvRequests(rvObj(w[key]))
-	}
-	return rvRequests(rvRows(w)[key])
+	return rvRow(t, out, "1h", key)
 }
 
+// rvRow is one key's requests in a view, or -1 when it is not published,
+// including when the view itself is absent (nothing final has been read).
 func rvRow(t *testing.T, out, window, key string) float64 {
 	t.Helper()
-	w := rvWindow(t, rvDoc(t, out, "traffic.json"), window)
+	var w map[string]any
+	for _, wv := range rvList(rvDoc(t, out, "traffic.json")["windows"]) {
+		if rvStr(rvObj(wv)["name"]) == window {
+			w = rvObj(wv)
+		}
+	}
+	if w == nil {
+		return -1
+	}
 	switch key {
 	case "other", "total":
 		return rvRequests(rvObj(w[key]))
@@ -639,5 +644,40 @@ func TestReviewerTrafficFIFODoesNotHang(t *testing.T) {
 			f.Close()
 		}
 		t.Fatal("Run hung opening a named pipe at the log path")
+	}
+}
+
+// When the collector's private state is lost (a rebuild, a restore, a
+// reinstall) while the log has been rotated, the hours it published before
+// must not be published again with a different count: the difference would
+// isolate the requests in the rotated-away file, which can be fewer than
+// the threshold. Earlier snapshots stay on disk and may have been copied.
+// Here hour 10:00 was published as 25; after the state is lost only 20 of
+// its lines remain in the log, so the hour must read 25 or not be published.
+func TestReviewerTrafficStateLossNeverRepublishesAnHour(t *testing.T) {
+	cfg, log := rvTrafficConfig(t)
+	h10 := fixedNow.Add(-2 * time.Hour)
+	early := rvLines(h10.Add(10*time.Minute), 5, "monitor.example.org", 200, 0.003)
+	late := rvLines(h10.Add(40*time.Minute), 20, "monitor.example.org", 200, 0.003)
+	rvAppend(t, log, early+late)
+	out := rvRun(t, cfg, fixedNow.Add(-58*time.Minute)) // 11:02, hour 10:00 final
+	if got := rvRow1h(t, out, "monitor"); got != 25 {
+		t.Fatalf("hour 10:00 = %v, want 25", got)
+	}
+	// The log is rotated (the 10:10 lines are now in another file) and the
+	// state folder is lost.
+	os.WriteFile(log+".1", []byte(early), 0o644)
+	os.WriteFile(log, []byte(late), 0o644)
+	os.RemoveAll(cfg.StateDir)
+	for _, at := range []time.Duration{-57 * time.Minute, 2 * time.Minute} {
+		now := fixedNow.Add(at)
+		out = rvRun(t, cfg, now)
+		tr := rvDoc(t, out, "traffic.json")
+		for _, wv := range rvList(tr["windows"]) {
+			w := rvObj(wv)
+			if v := rvSeries(w, "monitor")[h10.Unix()]; v != nil && *v != 25 {
+				t.Errorf("%s at %s: hour 10:00 is published again as %v, not 25", w["name"], now.Format(time.RFC3339), *v)
+			}
+		}
 	}
 }

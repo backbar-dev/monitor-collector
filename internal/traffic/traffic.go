@@ -86,6 +86,18 @@ type State struct {
 	path  string
 }
 
+// Fresh reports whether the state is new: nothing has been read into it.
+func (st *State) Fresh() bool { return st.LastRead == 0 && st.Final == 0 && len(st.Buckets) == 0 }
+
+// Resume sets the final watermark from the end of the newest window an
+// earlier snapshot published, so a state that was lost never publishes an
+// hour again with a different count.
+func (st *State) Resume(final time.Time) {
+	if final.Unix() > st.Final {
+		st.Final = final.Unix()
+	}
+}
+
 // Load reads the state from stateDir.
 func Load(stateDir string) *State {
 	st := &State{path: filepath.Join(stateDir, "traffic.json"), Buckets: map[int64]map[string]*Agg{}}

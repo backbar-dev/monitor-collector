@@ -130,38 +130,36 @@ func TestReviewerTrafficDifferencing(t *testing.T) {
 			}
 			// (a) A published point never changes in a later snapshot, and a
 			// row's change is exactly the points that entered and left it.
-			if prev != nil {
-				for wn, keys := range prev {
-					for key, pts := range keys {
-						for ts, v := range pts {
-							if v == nil {
-								continue
-							}
-							if nv, ok := cur[wn][key][ts]; ok && (nv == nil || *nv != *v) {
-								t.Errorf("%s %s %s: the point at %d changed from %v to %v", now.Format(time.RFC3339), wn, key, ts, *v, nv)
-							}
-						}
-					}
-					for key, before := range prevRows[wn] {
-						after, ok := rows[wn][key]
-						if !ok || before < 0 || after < 0 {
+			for wn, keys := range prev {
+				for key, pts := range keys {
+					for ts, v := range pts {
+						if v == nil {
 							continue
 						}
-						entered, left := 0.0, 0.0
-						for ts, v := range cur[wn][key] {
-							if _, was := prev[wn][key][ts]; v != nil && (!was || prev[wn][key][ts] == nil) {
-								entered += *v
-							}
+						if nv, ok := cur[wn][key][ts]; ok && (nv == nil || *nv != *v) {
+							t.Errorf("%s %s %s: the point at %d changed from %v to %v", now.Format(time.RFC3339), wn, key, ts, *v, nv)
 						}
-						for ts, v := range prev[wn][key] {
-							if nv := cur[wn][key][ts]; v != nil && nv == nil {
-								left += *v
-							}
+					}
+				}
+				for key, before := range prevRows[wn] {
+					after, ok := rows[wn][key]
+					if !ok || before < 0 || after < 0 {
+						continue
+					}
+					entered, left := 0.0, 0.0
+					for ts, v := range cur[wn][key] {
+						if _, was := prev[wn][key][ts]; v != nil && (!was || prev[wn][key][ts] == nil) {
+							entered += *v
 						}
-						if after-before != entered-left {
-							t.Errorf("%s %s %s: the row moved by %v, the points that entered and left by %v",
-								now.Format(time.RFC3339), wn, key, after-before, entered-left)
+					}
+					for ts, v := range prev[wn][key] {
+						if nv := cur[wn][key][ts]; v != nil && nv == nil {
+							left += *v
 						}
+					}
+					if after-before != entered-left {
+						t.Errorf("%s %s %s: the row moved by %v, the points that entered and left by %v",
+							now.Format(time.RFC3339), wn, key, after-before, entered-left)
 					}
 				}
 			}

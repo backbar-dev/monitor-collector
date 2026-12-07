@@ -18,7 +18,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -243,6 +245,10 @@ func itoa(n int64) string {
 // left unread because the ledger is longer than MaxLedgerBytes, in which
 // case only its last MaxLedgerBytes are read, from the first whole line.
 func (st *State) Interventions(path string, now time.Time) (ok, truncated bool) {
+	key, err := st.key()
+	if err != nil {
+		return false, false
+	}
 	data, truncated, err := tail(path, MaxLedgerBytes)
 	if err != nil {
 		return false, false
@@ -268,7 +274,7 @@ func (st *State) Interventions(path string, now time.Time) (ok, truncated bool) 
 		// The ID is a keyed hash of the line itself, so rotating or cutting
 		// the ledger never lists an intervention twice, and the ID cannot be
 		// worked back to the person the line names.
-		st.add(Stored{ID: st.lineID(l.Time, l.Kind, line), At: at, Kind: "intervention",
+		st.add(Stored{ID: st.lineID(key, l.Time, l.Kind, line), At: at, Kind: "intervention",
 			Detail: l.Kind, Outcome: Recorded, EvKind: "interventions ledger"}, now)
 	}
 	return true, truncated
@@ -276,8 +282,8 @@ func (st *State) Interventions(path string, now time.Time) (ok, truncated bool) 
 
 // lineID is "e-" and 16 hex of HMAC-SHA256, under the state's own key, of
 // an intervention's time, kind and raw line.
-func (st *State) lineID(at, kind string, line []byte) string {
-	m := hmac.New(sha256.New, st.key())
+func (st *State) lineID(key []byte, at, kind string, line []byte) string {
+	m := hmac.New(sha256.New, key)
 	m.Write([]byte(at))
 	m.Write([]byte{0x1f})
 	m.Write([]byte(kind))
@@ -287,24 +293,31 @@ func (st *State) lineID(at, kind string, line []byte) string {
 }
 
 // key is the per-host key for intervention IDs, made once and kept in the
-// private state folder (0600).
-func (st *State) key() []byte {
+// private state folder (0600). An existing key file that cannot be read or
+// has the wrong length is never replaced: the ledger is then not read, so
+// no intervention is listed twice under a new ID.
+func (st *State) key() ([]byte, error) {
 	if st.hmacKey != nil {
-		return st.hmacKey
+		return st.hmacKey, nil
 	}
 	p := filepath.Join(filepath.Dir(st.path), "timeline.key")
-	if k, err := bounded.ReadFile(p, 64); err == nil && len(k) == 32 {
+	k, err := bounded.ReadFile(p, 64)
+	switch {
+	case err == nil && len(k) == 32:
 		st.hmacKey = k
-		return k
+		return k, nil
+	case err == nil || !errors.Is(err, fs.ErrNotExist):
+		return nil, errors.New("timeline: the intervention key file is damaged")
 	}
-	k := make([]byte, 32)
+	k = make([]byte, 32)
 	if _, err := rand.Read(k); err != nil {
-		panic(err)
+		return nil, err
 	}
-	if err := os.WriteFile(p, k, 0o600); err == nil {
-		st.hmacKey = k
+	if err := os.WriteFile(p, k, 0o600); err != nil {
+		return nil, err
 	}
-	return k
+	st.hmacKey = k
+	return k, nil
 }
 
 // tail reads a regular file whole when it is at most limit bytes, or else
