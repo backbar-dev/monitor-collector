@@ -21,6 +21,7 @@ const (
 	KindDeployments    = "deployment record"
 	KindManifest       = "manifest"
 	KindRecords        = "evidence records"
+	KindTimeline       = "operational timeline"
 )
 
 // Metric statuses. A value is present only when the status is measured.
@@ -460,4 +461,41 @@ func Measure(v float64, unit, source, at string) Metric {
 // Gap builds a metric with no value and a reason.
 func Gap(status, unit, source, reason string) Metric {
 	return Metric{Unit: unit, Status: status, Source: source, Reason: reason}
+}
+
+// TimelineSource is one source of events, and whether it was read.
+type TimelineSource struct {
+	Name   string `json:"name"`
+	Status string `json:"status"` // collected, not recorded, unavailable
+	Reason string `json:"reason,omitempty"`
+}
+
+// EventEvidence names what an event rests on.
+type EventEvidence struct {
+	Kind string  `json:"kind"`
+	Ref  *string `json:"ref"`
+}
+
+// Event is one dated operational event.
+type Event struct {
+	ID       string        `json:"id"`
+	At       string        `json:"at"`
+	FirstAt  *string       `json:"first_at"`
+	Count    int           `json:"count"`
+	Kind     string        `json:"kind"`
+	Detail   *string       `json:"detail"`
+	Outcome  string        `json:"outcome"`
+	App      *string       `json:"app"`
+	Release  *string       `json:"release"`
+	Evidence EventEvidence `json:"evidence"`
+	Reason   *string       `json:"reason"`
+}
+
+// Timeline is timeline.json.
+type Timeline struct {
+	Schema      string           `json:"schema"`
+	Kind        string           `json:"kind"`
+	GeneratedAt string           `json:"generated_at"`
+	Sources     []TimelineSource `json:"sources"`
+	Events      []Event          `json:"events"`
 }

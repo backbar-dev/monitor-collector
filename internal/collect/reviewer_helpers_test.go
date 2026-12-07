@@ -342,7 +342,7 @@ func rvWriteJob(t *testing.T, dir, unit string, attempt time.Time, result, reaso
 }
 
 // The builder corrects these two to the ledger's real format.
-var rvKnownInterventionKind = "break-glass"
+var rvKnownInterventionKind = "deploy-by-hand"
 
 func rvInterventionTime(at time.Time) any { return at.UTC().Format(time.RFC3339) }
 

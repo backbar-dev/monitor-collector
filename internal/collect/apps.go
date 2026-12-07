@@ -103,6 +103,27 @@ func startedAt(c host.Container) *string {
 	return snapshot.S(t.UTC().Format(time.RFC3339))
 }
 
+// appRevisions is each app's running revision, cut to 12 characters, for
+// the timeline's private record of updates; it is never published unless
+// release identifiers are.
+func appRevisions(cfg *config.Config, cs []host.Container) map[string]string {
+	out := map[string]string{}
+	for _, a := range cfg.Apps {
+		var mine []host.Container
+		for _, c := range cs {
+			for _, s := range a.Services {
+				if c.Service == s && (cfg.ComposeProject == "" || c.Project == cfg.ComposeProject) {
+					mine = append(mine, c)
+				}
+			}
+		}
+		if c, ok := primary(a, mine); ok && revisionRe.MatchString(c.Revision) {
+			out[a.Name] = c.Revision[:min(12, len(c.Revision))]
+		}
+	}
+	return out
+}
+
 // describeApp fills an app's version, limits, declaration and start time
 // from its primary container.
 func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *snapshot.App, stamp string) {

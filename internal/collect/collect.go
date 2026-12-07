@@ -21,6 +21,7 @@ import (
 	"github.com/backbar-dev/monitor-collector/internal/snapshot"
 	"github.com/backbar-dev/monitor-collector/internal/sources"
 	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
+	"github.com/backbar-dev/monitor-collector/internal/timeline"
 )
 
 // Version is the collector's version, published in every snapshot.
@@ -405,10 +406,57 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		return "", err
 	}
 
+	// The operational timeline.
+	tl := timeline.Load(cfg.StateDir)
+	tlDoc := snapshot.Timeline{Schema: snapshot.Schema, Kind: snapshot.KindTimeline, GeneratedAt: stamp, Events: []snapshot.Event{}}
+	srcState := func(name string, set, ok bool, notSet string) {
+		ts := snapshot.TimelineSource{Name: name, Status: "collected"}
+		switch {
+		case !set:
+			ts.Status, ts.Reason = "not recorded", notSet
+		case !ok:
+			ts.Status, ts.Reason = snapshot.Unavailable, "The source could not be read on the last run."
+		}
+		tlDoc.Sources = append(tlDoc.Sources, ts)
+	}
+	switch deps.Status {
+	case snapshot.Measured:
+		tl.Deploys(deps, now)
+		srcState("deploys", true, true, "")
+	case snapshot.NotMeasured:
+		srcState("deploys", false, false, "This server does not record its deploys for the collector.")
+	default:
+		srcState("deploys", true, false, "")
+	}
+	jobsOK := src.JobResults != "" && tl.Jobs(src.JobResults, now)
+	srcState("scheduled jobs", src.JobResults != "", jobsOK, "This server does not record its scheduled jobs for the collector.")
+	ivOK := false
+	if src.Interventions != "" {
+		if _, err := os.Stat(src.Interventions); err == nil {
+			ivOK = tl.Interventions(src.Interventions, now)
+			srcState("interventions", true, ivOK, "")
+		} else {
+			srcState("interventions", false, false, "No interventions ledger exists on this server yet.")
+		}
+	} else {
+		srcState("interventions", false, false, "This server does not keep an interventions ledger.")
+	}
+	if services.Status == snapshot.Measured {
+		tl.AppVersions(appRevisions(cfg, containers), cfg.Publish.ReleaseIDs, now)
+		srcState("app versions", true, true, "")
+	} else {
+		srcState("app versions", true, false, "")
+	}
+	tl.Prune(now)
+	tlDoc.Events = tl.Publish(now)
+	if err := tl.Save(); err != nil {
+		return "", err
+	}
+
 	for _, f := range []struct {
 		name string
 		v    any
-	}{{"summary.json", sum}, {"history.json", hist}, {"services.json", services}, {"deployments.json", deps}, {"assurance/index.json", index}} {
+	}{{"timeline.json", tlDoc}, {"summary.json", sum}, {"history.json", hist}, {"services.json", services}, {"deployments.json", deps}, {"assurance/index.json", index}} {
 		if err := b.Add(f.name, f.v); err != nil {
 			return "", err
 		}
