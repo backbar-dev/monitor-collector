@@ -12,6 +12,10 @@ import (
 // MaxOutbound bounds the outside services published for one app.
 const MaxOutbound = 20
 
+// MaxHostLen is the longest outside host published. DNS allows 253; a
+// longer name than this is more likely a payload than a service.
+const MaxHostLen = 120
+
 var (
 	// A lower-case DNS name of at least two labels whose last label has a
 	// letter, so an address can never pass as a host.
@@ -39,12 +43,12 @@ type declaration struct {
 // allowlisted form. An absent label is "not declared"; a label that breaks
 // any rule is "refused" and publishes nothing else.
 func ParseDeclaration(raw string, tooLarge bool, app string) snapshot.Declaration {
-	refused := snapshot.Declaration{Status: snapshot.Refused, Reason: declRefuse, Outbound: []string{}}
+	refused := snapshot.Declaration{Status: snapshot.Refused, Reason: declRefuse, Outbound: nil}
 	if tooLarge {
 		return refused
 	}
 	if strings.TrimSpace(raw) == "" {
-		return snapshot.Declaration{Status: snapshot.NotDeclared, Outbound: []string{},
+		return snapshot.Declaration{Status: snapshot.NotDeclared,
 			Reason: "The app's image carries no declaration."}
 	}
 	dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
@@ -57,7 +61,7 @@ func ParseDeclaration(raw string, tooLarge bool, app string) snapshot.Declaratio
 	}
 	out := []string{}
 	for _, h := range d.Outbound {
-		if len(h) > 253 || !hostRe.MatchString(h) {
+		if len(h) > MaxHostLen || !hostRe.MatchString(h) {
 			return refused
 		}
 		out = append(out, h)

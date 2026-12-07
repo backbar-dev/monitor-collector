@@ -114,7 +114,7 @@ func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *s
 			MemoryMiB: snapshot.Gap(snapshot.Unavailable, "MiB", "container configuration", why),
 			Pids:      snapshot.Gap(snapshot.Unavailable, "processes", "container configuration", why),
 		}
-		app.Declaration = snapshot.Declaration{Status: snapshot.NotDeclared, Reason: why, Outbound: []string{}}
+		app.Declaration = snapshot.Declaration{Status: snapshot.NotDeclared, Reason: why}
 		return
 	}
 	app.Version = appVersion(c, cfg.Publish.ReleaseIDs)

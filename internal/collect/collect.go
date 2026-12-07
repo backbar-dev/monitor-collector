@@ -5,6 +5,7 @@ package collect
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -195,7 +196,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 					MemoryMiB: snapshot.Gap(snapshot.Unavailable, "MiB", "container configuration", reason),
 					Pids:      snapshot.Gap(snapshot.Unavailable, "processes", "container configuration", reason),
 				},
-				Declaration: snapshot.Declaration{Status: snapshot.NotDeclared, Reason: reason, Outbound: []string{}}})
+				Declaration: snapshot.Declaration{Status: snapshot.NotDeclared, Reason: reason}})
 		}
 	} else {
 		appsRunning, running := appSummaries(cfg, containers, stamp, &services)
@@ -361,11 +362,11 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			ReleaseIDs: "withheld", Deployments: []snapshot.Deployment{}}
 	}
 
-	// Evidence records the operator publishes. Without a records folder the
-	// snapshot has no records/ files at all, as before.
+	// Evidence records the operator publishes. The index is always
+	// published, so a server without records says so.
+	recs := snapshot.Records{Schema: snapshot.Schema, Kind: snapshot.KindRecords, GeneratedAt: stamp,
+		Status: "not configured", Reason: "This server publishes no evidence records.", Records: []snapshot.RecordRef{}}
 	if src.RecordsDir != "" {
-		recs := snapshot.Records{Schema: snapshot.Schema, Kind: snapshot.KindRecords, GeneratedAt: stamp,
-			Records: []snapshot.RecordRef{}}
 		list, refused, err := sources.ReadRecords(src.RecordsDir, now)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "monitor-collector: records: %v\n", err)
@@ -373,6 +374,14 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		} else {
 			recs.Status, recs.Reason, recs.Refused = "collected", "", refused
 			for _, r := range list {
+				// Monitor refuses a published record over the limit, and
+				// re-encoding can make a record larger, so the encoded form
+				// is what is measured.
+				if enc, err := json.MarshalIndent(r, "", " "); err != nil || len(enc)+1 > sources.MaxRecordBytes {
+					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: over the size limit once encoded\n", r.ID)
+					recs.Refused++
+					continue
+				}
 				if err := b.Clean(r); err != nil {
 					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: %v\n", r.ID, err)
 					recs.Refused++
@@ -391,9 +400,9 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 				recs.Records = append(recs.Records, ref)
 			}
 		}
-		if err := b.Add("records/index.json", recs); err != nil {
-			return "", err
-		}
+	}
+	if err := b.Add("records/index.json", recs); err != nil {
+		return "", err
 	}
 
 	for _, f := range []struct {

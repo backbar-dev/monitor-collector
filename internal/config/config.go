@@ -19,6 +19,9 @@ type App struct {
 	Name     string   `json:"name"`
 	Title    string   `json:"title"`
 	Services []string `json:"services"`
+	// Hosts are the exact public host names that belong to the app, which
+	// the proxy's log names in each request.
+	Hosts []string `json:"hosts"`
 }
 
 // Disk is one filesystem to measure, published by its label only.
@@ -70,6 +73,21 @@ type Sources struct {
 	// per file, that the operator publishes: drills, benchmarks, costs, the
 	// availability checker's history and security claims.
 	RecordsDir string `json:"records_dir"`
+	// JobResults is the scaffold's job-results folder
+	// (/var/lib/vps-notify/job-results), one <unit>.json per scheduled job.
+	JobResults string `json:"job_results"`
+	// Interventions is the scaffold's interventions ledger
+	// (/var/lib/vps-notify/interventions.jsonl).
+	Interventions string `json:"interventions"`
+	// CaddyAccessLog is the proxy's JSON access log.
+	CaddyAccessLog string `json:"caddy_access_log"`
+}
+
+// Traffic holds the request aggregates' settings.
+type Traffic struct {
+	// LowVolumeThreshold is the fewest requests a published figure may
+	// rest on; 0 means the default, 10, and the least allowed is 5.
+	LowVolumeThreshold int `json:"low_volume_threshold"`
 }
 
 // Publish holds the operator's choices about evidence the public access
@@ -96,6 +114,7 @@ type Config struct {
 	GenericAccounts []string `json:"generic_accounts"`
 	Sources         Sources  `json:"sources"`
 	Publish         Publish  `json:"publish"`
+	Traffic         Traffic  `json:"traffic"`
 }
 
 var (

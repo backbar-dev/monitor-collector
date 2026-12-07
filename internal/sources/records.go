@@ -188,6 +188,11 @@ func ReadRecords(dir string, now time.Time) ([]Record, int, error) {
 			refused++
 			continue
 		}
+		// A hard link could make a file elsewhere on the host a record.
+		if info, err := e.Info(); err != nil || linkCount(info) != 1 {
+			refused++
+			continue
+		}
 		data, err := bounded.ReadFile(filepath.Join(dir, name), MaxRecordBytes)
 		if err != nil {
 			refused++
@@ -281,7 +286,7 @@ func checkLinks(ls []Link) string {
 			for _, p := range urlPrefixes {
 				ok = ok || strings.HasPrefix(l.URL, p)
 			}
-			if !ok || strings.ContainsAny(l.URL, " \t\r\n\"'<>`\\") {
+			if !ok || strings.ContainsAny(l.URL, " \t\r\n\"'<>`\\") || strings.Contains(l.URL, "..") {
 				return "evidence url"
 			}
 		}

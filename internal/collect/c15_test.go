@@ -167,3 +167,36 @@ func TestRecordsFolderMissingIsUnavailable(t *testing.T) {
 		t.Error("the folder's path was published")
 	}
 }
+
+// A record that fits its limit on disk but not once encoded (Go escapes
+// <, > and & to six bytes each) is refused alone, never published over
+// the limit Monitor enforces.
+func TestRecordOverLimitOnceEncodedIsRefused(t *testing.T) {
+	cfg := fixtureConfig(t)
+	dir := t.TempDir()
+	cfg.Sources.RecordsDir = dir
+	rec := map[string]any{"schema": "backbar.evidence/1", "id": "grows-when-encoded", "subject": "A check ran.",
+		"source": map[string]any{"kind": "ci", "name": "x"}, "observed_at": "2026-12-06T10:00:00Z",
+		"scope":   map[string]any{"kind": "app", "name": "x", "environment": "ci"},
+		"release": map[string]any{"component": "x", "version": nil, "commit": nil}, "outcome": "pass",
+		"method": "m.", "freshness": map[string]any{"historical": true},
+		"evidence": []any{map[string]any{"label": "x", "withheld": "a test"}},
+		"excerpt":  strings.Repeat("<", 2000)}
+	rec["excerpt"] = strings.Repeat("<>&", 600)
+	data, _ := json.Marshal(rec)
+	// Pad the method so the file is just under the limit on disk.
+	rec["method"] = strings.Repeat("m", 64<<10-len(data)+5*1800-100)
+	data, _ = json.Marshal(rec)
+	// Write <, > and & raw, as a person's editor would.
+	raw := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">", `\u0026`, "&").Replace(string(data))
+	if len(raw) > 64<<10 {
+		t.Fatalf("fixture is %d bytes", len(raw))
+	}
+	os.WriteFile(filepath.Join(dir, "a.json"), []byte(raw), 0o644)
+	out := run(t, cfg, fixedNow)
+	var idx snapshot.Records
+	readJSON(t, filepath.Join(out, "records", "index.json"), &idx)
+	if len(idx.Records) != 0 || idx.Refused != 1 {
+		t.Errorf("index = %+v", idx)
+	}
+}
