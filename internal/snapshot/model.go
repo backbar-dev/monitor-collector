@@ -20,6 +20,7 @@ const (
 	KindAssuranceIndex = "assurance index"
 	KindDeployments    = "deployment record"
 	KindManifest       = "manifest"
+	KindRecords        = "evidence records"
 )
 
 // Metric statuses. A value is present only when the status is measured.
@@ -28,6 +29,7 @@ const (
 	Unavailable  = "unavailable"   // the source exists but could not be read this time
 	NotMeasured  = "not measured"  // nothing on this host measures it yet
 	NotPublished = "not published" // measured, but the operator has not chosen to publish it
+	NotSet       = "not set"       // a limit the app's configuration does not set
 )
 
 // Result categories for one rule or check. They are never merged: an
@@ -162,6 +164,86 @@ type App struct {
 	MemoryMiB         Metric `json:"memory_mib"`
 	Restarts          Metric `json:"restarts"`
 	OOMKills          Metric `json:"oom_kills"`
+	// StartedAt is when the app's primary container last started, or nil.
+	StartedAt   *string     `json:"started_at"`
+	Version     Version     `json:"version"`
+	Limits      Limits      `json:"limits"`
+	Declaration Declaration `json:"declaration"`
+}
+
+// Version statuses.
+const (
+	VersionPublished = "published"
+	VersionWithheld  = "withheld"
+	VersionUnknown   = "unknown"
+)
+
+// Version is the app's running release: the image's source revision and the
+// start of its image ID, each cut to 12 characters, published only when the
+// operator publishes release identifiers.
+type Version struct {
+	Status   string  `json:"status"`
+	Revision *string `json:"revision"`
+	Image    *string `json:"image"`
+	Reason   string  `json:"reason,omitempty"`
+}
+
+// Limits are what the app's container configuration sets. A limit that is
+// not set is a metric with the status "not set" and no value; a flag that
+// could not be read is null.
+type Limits struct {
+	MemoryMiB              Metric `json:"memory_mib"`
+	Pids                   Metric `json:"pids"`
+	ReadOnlyRoot           *bool  `json:"read_only_root"`
+	NoNewPrivileges        *bool  `json:"no_new_privileges"`
+	AllCapabilitiesDropped *bool  `json:"all_capabilities_dropped"`
+}
+
+// Declaration statuses.
+const (
+	Declared    = "declared"
+	NotDeclared = "not declared"
+	Refused     = "refused"
+)
+
+// Declaration is the allowlisted part of the app's declaration, the label
+// org.vps-app-kit.declaration its image carries. Lists that could name
+// groups or paths are published as counts only, and the mail server only
+// as whether one is set. Every field but Status and Reason is empty unless
+// Status is declared.
+type Declaration struct {
+	Status       string   `json:"status"`
+	Reason       string   `json:"reason,omitempty"`
+	Schema       int      `json:"schema,omitempty"`
+	DataClass    string   `json:"data_class,omitempty"`
+	Outbound     []string `json:"outbound"`
+	SMTP         *bool    `json:"smtp"`
+	Roles        *int     `json:"roles"`
+	MemberGroups *int     `json:"member_groups"`
+	PublicPaths  *int     `json:"public_paths"`
+	Webhooks     *int     `json:"webhooks"`
+}
+
+// RecordRef is one published evidence record, as records/index.json lists it.
+type RecordRef struct {
+	ID         string  `json:"id"`
+	Schema     string  `json:"schema"`
+	Topic      string  `json:"topic,omitempty"`
+	Category   string  `json:"category,omitempty"`
+	Path       string  `json:"path"`
+	ObservedAt *string `json:"observed_at"`
+	Outcome    string  `json:"outcome"`
+}
+
+// Records is records/index.json. Refused records are counted, never named.
+type Records struct {
+	Schema      string      `json:"schema"`
+	Kind        string      `json:"kind"`
+	GeneratedAt string      `json:"generated_at"`
+	Status      string      `json:"status"` // collected, not configured, unavailable
+	Reason      string      `json:"reason,omitempty"`
+	Records     []RecordRef `json:"records"`
+	Refused     int         `json:"refused"`
 }
 
 // Other aggregates every container that is not on the allowlist, by count
@@ -363,6 +445,9 @@ func F(v float64) *float64 { return &v }
 
 // S returns a pointer to s.
 func S(s string) *string { return &s }
+
+// I returns a pointer to i.
+func I(i int) *int { return &i }
 
 // B returns a pointer to b.
 func B(b bool) *bool { return &b }

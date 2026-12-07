@@ -27,7 +27,41 @@ type Container struct {
 	MemoryBytes uint64
 	HasMemory   bool
 	OOMKills    uint64
+	// Image is the container's image ID (sha256:<hex>), as Docker records it.
+	Image string
+	// StartedAt is when the container last started, as Docker records it.
+	StartedAt string
+	// Revision is the image's org.opencontainers.image.revision label, and
+	// Declaration its org.vps-app-kit.declaration label, both unchecked.
+	Revision            string
+	Declaration         string
+	DeclarationTooLarge bool
+	// Host is what hostconfig.json sets; HostOK is false when the file could
+	// not be read.
+	Host   HostConfig
+	HostOK bool
 }
+
+// HostConfig is the part of hostconfig.json the collector reads: the
+// container's limits and privileges, never its mounts or ports.
+type HostConfig struct {
+	Memory         int64    `json:"Memory"`
+	PidsLimit      *int64   `json:"PidsLimit"`
+	ReadonlyRootfs bool     `json:"ReadonlyRootfs"`
+	SecurityOpt    []string `json:"SecurityOpt"`
+	CapDrop        []string `json:"CapDrop"`
+}
+
+// Labels the collector reads from a container's configuration. Docker copies
+// an image's labels into each container's, so these are the image's.
+const (
+	RevisionLabel    = "org.opencontainers.image.revision"
+	DeclarationLabel = "org.vps-app-kit.declaration"
+	// MaxDeclarationBytes is the largest declaration read, as the kit sets.
+	MaxDeclarationBytes = 64 << 10
+	// MaxHostConfigBytes bounds hostconfig.json.
+	MaxHostConfigBytes = 256 << 10
+)
 
 // MaxContainers bounds how many containers one run reads.
 const MaxContainers = 300
@@ -37,8 +71,10 @@ var idRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // The parts of config.v2.json the collector decodes. Everything else in the
 // file, including the environment, is skipped by the decoder.
 type dockerMeta struct {
+	Image string `json:"Image"`
 	State struct {
-		Running bool `json:"Running"`
+		Running   bool   `json:"Running"`
+		StartedAt string `json:"StartedAt"`
 	} `json:"State"`
 	RestartCount int `json:"RestartCount"`
 	Config       struct {
@@ -75,11 +111,22 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 			continue
 		}
 		c := Container{
-			ID:       id,
-			Project:  m.Config.Labels["com.docker.compose.project"],
-			Service:  m.Config.Labels["com.docker.compose.service"],
-			Running:  m.State.Running,
-			Restarts: m.RestartCount,
+			ID:        id,
+			Project:   m.Config.Labels["com.docker.compose.project"],
+			Service:   m.Config.Labels["com.docker.compose.service"],
+			Running:   m.State.Running,
+			Restarts:  m.RestartCount,
+			Image:     m.Image,
+			StartedAt: m.State.StartedAt,
+			Revision:  m.Config.Labels[RevisionLabel],
+		}
+		if d := m.Config.Labels[DeclarationLabel]; len(d) <= MaxDeclarationBytes {
+			c.Declaration = d
+		} else {
+			c.DeclarationTooLarge = true
+		}
+		if hc, err := bounded.ReadFile(filepath.Join(dir, id, "hostconfig.json"), MaxHostConfigBytes); err == nil {
+			c.HostOK = json.Unmarshal(hc, &c.Host) == nil
 		}
 		if p, ok := cg[id]; ok && c.Running {
 			c.MemoryBytes, c.HasMemory = workingSet(p)

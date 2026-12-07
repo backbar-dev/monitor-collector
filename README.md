@@ -17,6 +17,8 @@ connection.
 | Memory, swap, CPU and load | `/proc/meminfo`, `/proc/stat`, `/proc/loadavg` | `summary.json`, `history.json` |
 | Disk and inode use | `statfs` on each configured path | `summary.json`, by the disk's label only |
 | Containers and app memory | the cgroup v2 tree, and the Compose labels in Docker's `config.v2.json` | `services.json`, by the app's allowlisted name only |
+| Each app's version, declaration and limits | the image's `org.opencontainers.image.revision` and `org.vps-app-kit.declaration` labels and its image ID in `config.v2.json`; the memory and process limits, read-only root, no-new-privileges and dropped capabilities in `hostconfig.json` | `services.json`, per app |
+| Evidence records | a folder of `backbar.evidence/1` and `backbar.cost/1` records the operator places (`records_dir`): drills, benchmarks, costs, the availability checker's history, security claims | `records/index.json` and `records/<id>.json` |
 | The weekly CIS scan | `/var/lib/vps-notify/cis-scan/results.xml` (`vps-cis-scan`), or a `make cis-scan` report folder | `assurance/cis-host/<run_id>.json` |
 | The CIS exception register | `ansible/cis/rule-map.tsv` and `exception-groups.tsv` in the deployed scaffold | each excepted rule's register section and title |
 | Expected scan results | `/usr/local/lib/vps-scaffold/cis/expected-results.tsv` | an expected failure as an accepted exception |
@@ -47,7 +49,12 @@ each. The newest five snapshots are kept.
     deployments.json         deployment record
     assurance/index.json     assurance index: every suite, including those not yet checked
     assurance/<suite>/<run_id>.json   live assurance run
+    records/index.json       evidence records, when records_dir is set
+    records/<id>.json        one backbar.evidence/1 or backbar.cost/1 record
 ```
+
+A Monitor that predates `records/` refuses a snapshot holding it, so update
+Monitor before setting `records_dir`.
 
 Every file carries `"schema": "backbar.monitor.run/1"` and a `kind`, and holds
 one kind of evidence only. The manifest carries
@@ -95,6 +102,30 @@ stays published. The scaffold's role accounts (`deploy`, `admin`) and the
 cloud image's `ubuntu` account are named in public documentation and are
 listed in `generic_accounts`, so the check allows them.
 
+### Per-app detail
+
+Each app's row names its version (the image's source revision and image ID,
+each cut to 12 characters, and only when `publish.release_ids` is set), when
+its main container last started, its limits, and the allowlisted part of its
+declaration: the data class, the outside hosts it may call, whether it sends
+mail (never the mail server), and how many roles, member groups, public
+paths and webhooks it declares (never their names or paths). A declaration
+that is not schema 1, names another app, or lists an outside host that is
+not a plain DNS name is refused whole. A limit the configuration does not
+set is `not set`, with no value. Nothing else in `config.v2.json` or
+`hostconfig.json` (the environment, mounts, ports, other labels) is read.
+
+### Evidence records
+
+Each file in `records_dir` holds one record. A record is decoded strictly
+(an unknown field, or a key in the wrong case, refuses it), checked against
+its format's rules (missing is never zero, a pass or fail carries proof,
+counts agree with the outcome, a gap has a reason, a cost not recorded has
+no amount, nothing in the future), and passed through the leak check. A
+record that fails is refused alone and counted in the index, never named.
+Two files with one ID are both refused. The formats are defined in the
+examples repository's `evidence/` folder.
+
 ## Bounds
 
 | Input | Limit |
@@ -105,6 +136,9 @@ listed in `generic_accounts`, so the check allows them.
 | Live-state output | 64 KiB, 200 checks |
 | The deploy journal export | 8 MiB |
 | Containers | 300 |
+| A container's `hostconfig.json` | 256 KiB |
+| An app's declaration label | 64 KiB, 20 outside hosts |
+| Evidence records | 200 records, 64 KiB each |
 | One published file | 2 MiB |
 | One snapshot | 16 MiB, 400 files |
 

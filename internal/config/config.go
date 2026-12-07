@@ -66,6 +66,10 @@ type Sources struct {
 	BackupStamps         string  `json:"backup_stamps"`
 	PasswdFile           string  `json:"passwd_file"`
 	MachineID            string  `json:"machine_id"`
+	// RecordsDir holds backbar.evidence/1 and backbar.cost/1 records, one
+	// per file, that the operator publishes: drills, benchmarks, costs, the
+	// availability checker's history and security claims.
+	RecordsDir string `json:"records_dir"`
 }
 
 // Publish holds the operator's choices about evidence the public access

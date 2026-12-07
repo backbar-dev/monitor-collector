@@ -189,7 +189,13 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			services.Apps = append(services.Apps, snapshot.App{Name: a.Name, Title: a.Title, Status: snapshot.Unavailable,
 				MemoryMiB: snapshot.Gap(snapshot.Unavailable, "MiB", "cgroup v2", reason),
 				Restarts:  snapshot.Gap(snapshot.Unavailable, "restarts", "container metadata", reason),
-				OOMKills:  snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", reason)})
+				OOMKills:  snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", reason),
+				Version:   snapshot.Version{Status: snapshot.VersionUnknown, Reason: reason},
+				Limits: snapshot.Limits{
+					MemoryMiB: snapshot.Gap(snapshot.Unavailable, "MiB", "container configuration", reason),
+					Pids:      snapshot.Gap(snapshot.Unavailable, "processes", "container configuration", reason),
+				},
+				Declaration: snapshot.Declaration{Status: snapshot.NotDeclared, Reason: reason, Outbound: []string{}}})
 		}
 	} else {
 		appsRunning, running := appSummaries(cfg, containers, stamp, &services)
@@ -355,6 +361,41 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			ReleaseIDs: "withheld", Deployments: []snapshot.Deployment{}}
 	}
 
+	// Evidence records the operator publishes. Without a records folder the
+	// snapshot has no records/ files at all, as before.
+	if src.RecordsDir != "" {
+		recs := snapshot.Records{Schema: snapshot.Schema, Kind: snapshot.KindRecords, GeneratedAt: stamp,
+			Records: []snapshot.RecordRef{}}
+		list, refused, err := sources.ReadRecords(src.RecordsDir, now)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "monitor-collector: records: %v\n", err)
+			recs.Status, recs.Reason = snapshot.Unavailable, "The evidence records could not be read."
+		} else {
+			recs.Status, recs.Reason, recs.Refused = "collected", "", refused
+			for _, r := range list {
+				if err := b.Clean(r); err != nil {
+					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: %v\n", r.ID, err)
+					recs.Refused++
+					continue
+				}
+				ref := snapshot.RecordRef{ID: r.ID, Schema: r.Schema, Topic: r.Topic, Category: r.Category,
+					Path: "records/" + r.ID + ".json", ObservedAt: r.ObservedAt, Outcome: r.Outcome}
+				if r.Schema == sources.CostSchema {
+					ref.Topic, ref.Outcome = "cost", r.Status
+				}
+				if err := b.Add(ref.Path, r); err != nil {
+					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: %v\n", r.ID, err)
+					recs.Refused++
+					continue
+				}
+				recs.Records = append(recs.Records, ref)
+			}
+		}
+		if err := b.Add("records/index.json", recs); err != nil {
+			return "", err
+		}
+	}
+
 	for _, f := range []struct {
 		name string
 		v    any
@@ -396,6 +437,7 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		restarts, ooms uint64
 	}
 	accs := make([]acc, len(cfg.Apps))
+	mine := make([][]host.Container, len(cfg.Apps))
 	var other acc
 	running := 0
 	for _, c := range cs {
@@ -411,6 +453,7 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 			}
 			continue
 		}
+		mine[i] = append(mine[i], c)
 		a := &accs[i]
 		a.total++
 		a.restarts += uint64(c.Restarts)
@@ -449,6 +492,7 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 			app.Restarts = snapshot.Gap(snapshot.Unavailable, "restarts", "container metadata", "The app has no container on this host.")
 			app.OOMKills = snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", "The app has no container on this host.")
 		}
+		describeApp(cfg, a, mine[i], &app, stamp)
 		out.Apps = append(out.Apps, app)
 	}
 	out.Other.ContainersRunning = other.running

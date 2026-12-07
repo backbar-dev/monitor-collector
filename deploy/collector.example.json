@@ -35,7 +35,8 @@
   "site_applied": "/var/lib/vps-site-applied",
   "backup_stamps": "/var/lib/vps-backup/success",
   "passwd_file": "/etc/passwd",
-  "machine_id": "/etc/machine-id"
+  "machine_id": "/etc/machine-id",
+  "records_dir": "/opt/deploy/evidence/records"
  },
  "publish": {"backup_age": true, "release_ids": true}
 }

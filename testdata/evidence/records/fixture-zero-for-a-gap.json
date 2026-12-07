@@ -1,0 +1,28 @@
+{
+ "schema": "backbar.cost/1",
+ "id": "fixture-zero-for-a-gap",
+ "period": "2026-12",
+ "line": "email",
+ "ledger": "ordinary",
+ "subject": "A zero standing in for a gap.",
+ "status": "not recorded",
+ "amount": 0,
+ "currency": null,
+ "basis": "not recorded",
+ "reason": "A fixture that must be refused.",
+ "observed_at": null,
+ "source": {
+  "kind": "invoice",
+  "name": "none"
+ },
+ "method": "A fixture.",
+ "evidence": [
+  {
+   "label": "Invoice",
+   "withheld": "a fixture"
+  }
+ ],
+ "freshness": {
+  "historical": true
+ }
+}
