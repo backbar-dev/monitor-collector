@@ -138,6 +138,36 @@ func TestCostRules(t *testing.T) {
 	}
 }
 
+func TestCostBasisNeedsItsSource(t *testing.T) {
+	mk := func(basis, kind string, ev map[string]any) map[string]any {
+		return map[string]any{
+			"schema": "backbar.cost/1", "id": "cost-b", "period": "2026-12", "line": "ci", "ledger": "ordinary",
+			"subject": "Continuous integration.", "status": "recorded", "amount": 0, "currency": "USD", "basis": basis,
+			"observed_at": "2026-12-05T00:00:00Z", "source": map[string]any{"kind": kind, "name": "a source"},
+			"method": "read", "evidence": []any{ev},
+			"freshness": map[string]any{"historical": true},
+		}
+	}
+	page := map[string]any{"label": "Price page", "url": "https://example.org/pricing"}
+	hidden := map[string]any{"label": "Ledger", "withheld": "kept privately"}
+	for _, ok := range []map[string]any{
+		mk("list-price", "price-list", page), mk("billing", "ledger", hidden), mk("billing", "provider-billing", hidden),
+	} {
+		if _, err := parseRecord(encode(t, ok), recNow); err != nil {
+			t.Errorf("%v/%v refused: %v", ok["basis"], ok["source"], err)
+		}
+	}
+	for _, bad := range []map[string]any{
+		mk("invoice", "price-list", page), mk("invoice", "ledger", hidden), mk("usage", "price-list", page),
+		mk("amortised", "price-list", page), mk("billing", "invoice", hidden), mk("list-price", "registrar", page),
+		mk("list-price", "price-list", hidden), mk("list-price", "unknown-kind", page),
+	} {
+		if _, err := parseRecord(encode(t, bad), recNow); err == nil {
+			t.Errorf("%v/%v accepted", bad["basis"], bad["source"])
+		}
+	}
+}
+
 func TestReadRecordsFolder(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name string, v any) {
