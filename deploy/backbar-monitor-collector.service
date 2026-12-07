@@ -9,7 +9,11 @@ After=docker.service
 Type=oneshot
 # The deploy journal is exported first, as JSON lines, for the collector to
 # read; the collector never reads the journal itself.
-ExecStartPre=/bin/sh -c 'umask 077; mkdir -p /run/backbar-monitor && journalctl -u auto-deploy.service --since -8d -o json --output-fields=MESSAGE --no-pager | tail -c 8000000 > /run/backbar-monitor/deploy-journal.json'
+# /run is read-only under ProtectSystem=strict, so systemd makes the
+# folder for each run.
+RuntimeDirectory=backbar-monitor
+RuntimeDirectoryMode=0700
+ExecStartPre=/bin/sh -c 'umask 077; journalctl -u auto-deploy.service --since -8d -o json --output-fields=MESSAGE --no-pager | tail -c 8000000 > /run/backbar-monitor/deploy-journal.json'
 ExecStart=/usr/local/sbin/monitor-collector -config /etc/backbar-monitor/collector.json
 Slice=background.slice
 Nice=19
