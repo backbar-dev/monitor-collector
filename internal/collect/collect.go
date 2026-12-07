@@ -5,11 +5,13 @@ package collect
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +22,8 @@ import (
 	"github.com/backbar-dev/monitor-collector/internal/snapshot"
 	"github.com/backbar-dev/monitor-collector/internal/sources"
 	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
+	"github.com/backbar-dev/monitor-collector/internal/timeline"
+	"github.com/backbar-dev/monitor-collector/internal/traffic"
 )
 
 // Version is the collector's version, published in every snapshot.
@@ -189,7 +193,13 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			services.Apps = append(services.Apps, snapshot.App{Name: a.Name, Title: a.Title, Status: snapshot.Unavailable,
 				MemoryMiB: snapshot.Gap(snapshot.Unavailable, "MiB", "cgroup v2", reason),
 				Restarts:  snapshot.Gap(snapshot.Unavailable, "restarts", "container metadata", reason),
-				OOMKills:  snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", reason)})
+				OOMKills:  snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", reason),
+				Version:   snapshot.Version{Status: snapshot.VersionUnknown, Reason: reason},
+				Limits: snapshot.Limits{
+					MemoryMiB: snapshot.Gap(snapshot.Unavailable, "MiB", "container configuration", reason),
+					Pids:      snapshot.Gap(snapshot.Unavailable, "processes", "container configuration", reason),
+				},
+				Declaration: snapshot.Declaration{Status: snapshot.NotDeclared, Reason: reason}})
 		}
 	} else {
 		appsRunning, running := appSummaries(cfg, containers, stamp, &services)
@@ -198,11 +208,53 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		series["containers_running"] = float64(running)
 	}
 
-	// Traffic is not sampled yet; the pages say so rather than show a number.
-	notYet := "Request aggregates from the proxy's log are not collected yet."
-	sum.RequestRate = snapshot.Gap(snapshot.NotMeasured, "requests per second", "proxy access log", notYet)
-	sum.LatencyP95 = snapshot.Gap(snapshot.NotMeasured, "ms", "proxy access log", notYet)
-	sum.ErrorShare = snapshot.Gap(snapshot.NotMeasured, "share", "proxy access log", notYet)
+	// Traffic from the proxy's log, per app, with the low-volume rule.
+	threshold := cfg.Traffic.LowVolumeThreshold
+	if threshold == 0 {
+		threshold = traffic.DefaultThreshold
+	}
+	if threshold < traffic.MinThreshold {
+		threshold = traffic.MinThreshold
+	}
+	ts := traffic.Load(cfg.StateDir)
+	if ts.Fresh() {
+		// The state is new or was lost: never publish again an hour an
+		// earlier snapshot already published.
+		if end, ok := publishedTrafficEnd(cfg.OutDir); ok {
+			ts.Resume(end)
+		}
+	}
+	readOK := false
+	if src.CaddyAccessLog != "" {
+		hosts := map[string]string{}
+		for _, a := range cfg.Apps {
+			for _, h := range a.Hosts {
+				hosts[strings.ToLower(h)] = a.Name
+			}
+		}
+		if err := ts.Read(src.CaddyAccessLog, hosts, now); err == nil {
+			readOK = true
+		} else if !errors.Is(err, fs.ErrNotExist) || ts.LastRead != 0 {
+			fmt.Fprintf(os.Stderr, "monitor-collector: proxy log: %v\n", err)
+		}
+	}
+	names := make([]string, len(cfg.Apps))
+	for i, a := range cfg.Apps {
+		names[i] = a.Name
+	}
+	trafficDoc, trafficSum := ts.Publish(names, threshold, src.CaddyAccessLog != "", readOK, now)
+	if src.CaddyAccessLog != "" && !readOK && ts.LastRead == 0 {
+		if _, err := os.Stat(src.CaddyAccessLog); errors.Is(err, fs.ErrNotExist) {
+			trafficDoc.Status, trafficDoc.Reason = snapshot.NotMeasured, "The proxy's log does not exist yet."
+			for i := range trafficSum {
+				trafficSum[i].Status, trafficSum[i].Reason = snapshot.NotMeasured, trafficDoc.Reason
+			}
+		}
+	}
+	sum.RequestRate, sum.LatencyP95, sum.ErrorShare = trafficSum[0], trafficSum[1], trafficSum[2]
+	if err := ts.Save(); err != nil {
+		return "", err
+	}
 
 	// Backups.
 	sum.BackupsStatus = snapshot.NotPublished
@@ -355,10 +407,112 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			ReleaseIDs: "withheld", Deployments: []snapshot.Deployment{}}
 	}
 
+	// Evidence records the operator publishes. The index is always
+	// published, so a server without records says so.
+	recs := snapshot.Records{Schema: snapshot.Schema, Kind: snapshot.KindRecords, GeneratedAt: stamp,
+		Status: "not configured", Reason: "This server publishes no evidence records.", Records: []snapshot.RecordRef{}}
+	recordBytes := 0
+	if src.RecordsDir != "" {
+		list, refused, err := sources.ReadRecords(src.RecordsDir, now)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "monitor-collector: records: %v\n", err)
+			recs.Status, recs.Reason = snapshot.Unavailable, "The evidence records could not be read."
+		} else {
+			recs.Status, recs.Reason, recs.Refused = "collected", "", refused
+			for _, r := range list {
+				// Monitor refuses a published record over the limit, and
+				// re-encoding can make a record larger, so the encoded form
+				// is what is measured.
+				enc, err := json.MarshalIndent(r, "", " ")
+				if err != nil || len(enc)+1 > sources.MaxRecordBytes {
+					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: over the size limit once encoded\n", r.ID)
+					recs.Refused++
+					continue
+				}
+				if recordBytes+len(enc) > sources.MaxRecordsBytes {
+					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: the records' byte budget is spent\n", r.ID)
+					recs.Refused++
+					continue
+				}
+				if err := b.Clean(r); err != nil {
+					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: %v\n", r.ID, err)
+					recs.Refused++
+					continue
+				}
+				ref := snapshot.RecordRef{ID: r.ID, Schema: r.Schema, Topic: r.Topic, Category: r.Category,
+					Path: "records/" + r.ID + ".json", ObservedAt: r.ObservedAt, Outcome: r.Outcome}
+				if r.Schema == sources.CostSchema {
+					ref.Topic, ref.Outcome = "cost", r.Status
+				}
+				if err := b.Add(ref.Path, r); err != nil {
+					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: %v\n", r.ID, err)
+					recs.Refused++
+					continue
+				}
+				recordBytes += len(enc) + 1
+				recs.Records = append(recs.Records, ref)
+			}
+		}
+	}
+	if err := b.Add("records/index.json", recs); err != nil {
+		return "", err
+	}
+
+	// The operational timeline.
+	tl := timeline.Load(cfg.StateDir)
+	tlDoc := snapshot.Timeline{Schema: snapshot.Schema, Kind: snapshot.KindTimeline, GeneratedAt: stamp, Events: []snapshot.Event{}}
+	srcState := func(name string, set, ok bool, notSet string) {
+		ts := snapshot.TimelineSource{Name: name, Status: "collected"}
+		switch {
+		case !set:
+			ts.Status, ts.Reason = "not recorded", notSet
+		case !ok:
+			ts.Status, ts.Reason = snapshot.Unavailable, "The source could not be read on the last run."
+		}
+		tlDoc.Sources = append(tlDoc.Sources, ts)
+	}
+	switch deps.Status {
+	case snapshot.Measured:
+		tl.Deploys(deps, now)
+		srcState("deploys", true, true, "")
+	case snapshot.NotMeasured:
+		srcState("deploys", false, false, "This server does not record its deploys for the collector.")
+	default:
+		srcState("deploys", true, false, "")
+	}
+	jobsOK := src.JobResults != "" && tl.Jobs(src.JobResults, now)
+	srcState("scheduled jobs", src.JobResults != "", jobsOK, "This server does not record its scheduled jobs for the collector.")
+	ivOK := false
+	if src.Interventions != "" {
+		if _, err := os.Stat(src.Interventions); err == nil {
+			var cut bool
+			ivOK, cut = tl.Interventions(src.Interventions, now)
+			srcState("interventions", true, ivOK, "")
+			if ivOK && cut {
+				tlDoc.Sources[len(tlDoc.Sources)-1].Reason = "Entries older than the last 4 MiB of the ledger were not read."
+			}
+		} else {
+			srcState("interventions", false, false, "No interventions ledger exists on this server yet.")
+		}
+	} else {
+		srcState("interventions", false, false, "This server does not keep an interventions ledger.")
+	}
+	if services.Status == snapshot.Measured {
+		tl.AppVersions(appRevisions(cfg, containers), cfg.Publish.ReleaseIDs, now)
+		srcState("app versions", true, true, "")
+	} else {
+		srcState("app versions", true, false, "")
+	}
+	tl.Prune(now)
+	tlDoc.Events = tl.Publish(now, cfg.Publish.ReleaseIDs)
+	if err := tl.Save(); err != nil {
+		return "", err
+	}
+
 	for _, f := range []struct {
 		name string
 		v    any
-	}{{"summary.json", sum}, {"history.json", hist}, {"services.json", services}, {"deployments.json", deps}, {"assurance/index.json", index}} {
+	}{{"timeline.json", tlDoc}, {"traffic.json", trafficDoc}, {"summary.json", sum}, {"history.json", hist}, {"services.json", services}, {"deployments.json", deps}, {"assurance/index.json", index}} {
 		if err := b.Add(f.name, f.v); err != nil {
 			return "", err
 		}
@@ -396,6 +550,7 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		restarts, ooms uint64
 	}
 	accs := make([]acc, len(cfg.Apps))
+	mine := make([][]host.Container, len(cfg.Apps))
 	var other acc
 	running := 0
 	for _, c := range cs {
@@ -411,6 +566,7 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 			}
 			continue
 		}
+		mine[i] = append(mine[i], c)
 		a := &accs[i]
 		a.total++
 		a.restarts += uint64(c.Restarts)
@@ -449,6 +605,7 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 			app.Restarts = snapshot.Gap(snapshot.Unavailable, "restarts", "container metadata", "The app has no container on this host.")
 			app.OOMKills = snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", "The app has no container on this host.")
 		}
+		describeApp(cfg, a, mine[i], &app, stamp)
 		out.Apps = append(out.Apps, app)
 	}
 	out.Other.ContainersRunning = other.running
@@ -511,4 +668,28 @@ func guard(cfg *config.Config) snapshot.Guard {
 		}
 	}
 	return snapshot.Guard{Literals: lits}
+}
+
+// publishedTrafficEnd is the latest window end in the traffic.json of the
+// snapshot out_dir/current points at, if there is one.
+func publishedTrafficEnd(outDir string) (time.Time, bool) {
+	data, err := bounded.ReadFile(filepath.Join(outDir, "current", "traffic.json"), snapshot.MaxFileBytes)
+	if err != nil {
+		return time.Time{}, false
+	}
+	var tr struct {
+		Windows []struct {
+			To string `json:"to"`
+		} `json:"windows"`
+	}
+	if json.Unmarshal(data, &tr) != nil {
+		return time.Time{}, false
+	}
+	var end time.Time
+	for _, w := range tr.Windows {
+		if t, err := time.Parse(time.RFC3339, w.To); err == nil && t.After(end) {
+			end = t
+		}
+	}
+	return end, !end.IsZero()
 }

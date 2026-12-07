@@ -20,6 +20,8 @@ const (
 	KindAssuranceIndex = "assurance index"
 	KindDeployments    = "deployment record"
 	KindManifest       = "manifest"
+	KindRecords        = "evidence records"
+	KindTimeline       = "operational timeline"
 )
 
 // Metric statuses. A value is present only when the status is measured.
@@ -28,6 +30,7 @@ const (
 	Unavailable  = "unavailable"   // the source exists but could not be read this time
 	NotMeasured  = "not measured"  // nothing on this host measures it yet
 	NotPublished = "not published" // measured, but the operator has not chosen to publish it
+	NotSet       = "not set"       // a limit the app's configuration does not set
 )
 
 // Result categories for one rule or check. They are never merged: an
@@ -162,6 +165,90 @@ type App struct {
 	MemoryMiB         Metric `json:"memory_mib"`
 	Restarts          Metric `json:"restarts"`
 	OOMKills          Metric `json:"oom_kills"`
+	// StartedAt is when the app's primary container last started, or nil.
+	StartedAt *string `json:"started_at"`
+	// LastSeen is when the main container stopped, when it is not running.
+	LastSeen    *string     `json:"last_seen"`
+	Version     Version     `json:"version"`
+	Limits      Limits      `json:"limits"`
+	Declaration Declaration `json:"declaration"`
+}
+
+// Version statuses.
+const (
+	VersionPublished = "published"
+	VersionWithheld  = "withheld"
+	VersionUnknown   = "unknown"
+)
+
+// Version is the app's running release: the image's source revision and the
+// start of its image ID, each cut to 12 characters, published only when the
+// operator publishes release identifiers.
+type Version struct {
+	Status   string  `json:"status"`
+	Revision *string `json:"revision"`
+	Image    *string `json:"image"`
+	Reason   string  `json:"reason,omitempty"`
+}
+
+// Limits are what the app's container configuration sets. A limit that is
+// not set is a metric with the status "not set" and no value; a flag that
+// could not be read is null.
+type Limits struct {
+	MemoryMiB              Metric `json:"memory_mib"`
+	Pids                   Metric `json:"pids"`
+	ReadOnlyRoot           *bool  `json:"read_only_root"`
+	NoNewPrivileges        *bool  `json:"no_new_privileges"`
+	AllCapabilitiesDropped *bool  `json:"all_capabilities_dropped"`
+}
+
+// Declaration statuses.
+const (
+	Declared    = "declared"
+	NotDeclared = "not declared"
+	Refused     = "refused"
+	// NotRunning: the main container is stopped, so its label is not read.
+	NotRunning = "not running"
+)
+
+// Declaration is the allowlisted part of the app's declaration, the label
+// org.vps-app-kit.declaration its image carries. Lists that could name
+// groups or paths are published as counts only, and the mail server only
+// as whether one is set. Every field but Status and Reason is empty unless
+// Status is declared.
+type Declaration struct {
+	Status       string   `json:"status"`
+	Reason       string   `json:"reason,omitempty"`
+	Schema       int      `json:"schema,omitempty"`
+	DataClass    string   `json:"data_class,omitempty"`
+	Outbound     []string `json:"outbound"`
+	SMTP         *bool    `json:"smtp"`
+	Roles        *int     `json:"roles"`
+	MemberGroups *int     `json:"member_groups"`
+	PublicPaths  *int     `json:"public_paths"`
+	Webhooks     *int     `json:"webhooks"`
+}
+
+// RecordRef is one published evidence record, as records/index.json lists it.
+type RecordRef struct {
+	ID         string  `json:"id"`
+	Schema     string  `json:"schema"`
+	Topic      string  `json:"topic,omitempty"`
+	Category   string  `json:"category,omitempty"`
+	Path       string  `json:"path"`
+	ObservedAt *string `json:"observed_at"`
+	Outcome    string  `json:"outcome"`
+}
+
+// Records is records/index.json. Refused records are counted, never named.
+type Records struct {
+	Schema      string      `json:"schema"`
+	Kind        string      `json:"kind"`
+	GeneratedAt string      `json:"generated_at"`
+	Status      string      `json:"status"` // collected, not configured, unavailable
+	Reason      string      `json:"reason,omitempty"`
+	Records     []RecordRef `json:"records"`
+	Refused     int         `json:"refused"`
 }
 
 // Other aggregates every container that is not on the allowlist, by count
@@ -364,6 +451,9 @@ func F(v float64) *float64 { return &v }
 // S returns a pointer to s.
 func S(s string) *string { return &s }
 
+// I returns a pointer to i.
+func I(i int) *int { return &i }
+
 // B returns a pointer to b.
 func B(b bool) *bool { return &b }
 
@@ -375,4 +465,79 @@ func Measure(v float64, unit, source, at string) Metric {
 // Gap builds a metric with no value and a reason.
 func Gap(status, unit, source, reason string) Metric {
 	return Metric{Unit: unit, Status: status, Source: source, Reason: reason}
+}
+
+// TimelineSource is one source of events, and whether it was read.
+type TimelineSource struct {
+	Name   string `json:"name"`
+	Status string `json:"status"` // collected, not recorded, unavailable
+	Reason string `json:"reason,omitempty"`
+}
+
+// EventEvidence names what an event rests on.
+type EventEvidence struct {
+	Kind string  `json:"kind"`
+	Ref  *string `json:"ref"`
+}
+
+// Event is one dated operational event.
+type Event struct {
+	ID       string        `json:"id"`
+	At       string        `json:"at"`
+	FirstAt  *string       `json:"first_at"`
+	Count    int           `json:"count"`
+	Kind     string        `json:"kind"`
+	Detail   *string       `json:"detail"`
+	Outcome  string        `json:"outcome"`
+	App      *string       `json:"app"`
+	Release  *string       `json:"release"`
+	Evidence EventEvidence `json:"evidence"`
+	Reason   *string       `json:"reason"`
+}
+
+// Timeline is timeline.json.
+type Timeline struct {
+	Schema      string           `json:"schema"`
+	Kind        string           `json:"kind"`
+	GeneratedAt string           `json:"generated_at"`
+	Sources     []TimelineSource `json:"sources"`
+	Events      []Event          `json:"events"`
+}
+
+// TrafficRow is one app's (or other's, or the total's) requests in a window.
+type TrafficRow struct {
+	Name             string `json:"name"`
+	Requests         Metric `json:"requests"`
+	RatePerMinute    Metric `json:"rate_per_minute"`
+	ErrorShare       Metric `json:"error_share"`
+	ClientErrorShare Metric `json:"client_error_share"`
+	P50              Metric `json:"p50_ms"`
+	P95              Metric `json:"p95_ms"`
+	P99              Metric `json:"p99_ms"`
+}
+
+// TrafficWindow is one view of the traffic.
+type TrafficWindow struct {
+	Name        string                   `json:"name"`
+	From        string                   `json:"from"`
+	To          string                   `json:"to"`
+	StepSeconds int                      `json:"step_seconds"`
+	Apps        []TrafficRow             `json:"apps"`
+	Other       TrafficRow               `json:"other"`
+	Total       TrafficRow               `json:"total"`
+	Series      map[string][][2]*float64 `json:"series"`
+}
+
+// Traffic is traffic.json.
+type Traffic struct {
+	Schema             string          `json:"schema"`
+	Kind               string          `json:"kind"`
+	GeneratedAt        string          `json:"generated_at"`
+	Status             string          `json:"status"`
+	Reason             string          `json:"reason,omitempty"`
+	Source             string          `json:"source"`
+	Traffic            string          `json:"traffic"`
+	LowVolumeThreshold int             `json:"low_volume_threshold"`
+	SkippedLines       int             `json:"skipped_lines"`
+	Windows            []TrafficWindow `json:"windows"`
 }

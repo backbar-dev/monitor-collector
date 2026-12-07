@@ -19,6 +19,9 @@ type App struct {
 	Name     string   `json:"name"`
 	Title    string   `json:"title"`
 	Services []string `json:"services"`
+	// Hosts are the exact public host names that belong to the app, which
+	// the proxy's log names in each request.
+	Hosts []string `json:"hosts"`
 }
 
 // Disk is one filesystem to measure, published by its label only.
@@ -66,6 +69,25 @@ type Sources struct {
 	BackupStamps         string  `json:"backup_stamps"`
 	PasswdFile           string  `json:"passwd_file"`
 	MachineID            string  `json:"machine_id"`
+	// RecordsDir holds backbar.evidence/1 and backbar.cost/1 records, one
+	// per file, that the operator publishes: drills, benchmarks, costs, the
+	// availability checker's history and security claims.
+	RecordsDir string `json:"records_dir"`
+	// JobResults is the scaffold's job-results folder
+	// (/var/lib/vps-notify/job-results), one <unit>.json per scheduled job.
+	JobResults string `json:"job_results"`
+	// Interventions is the scaffold's interventions ledger
+	// (/var/lib/vps-notify/interventions.jsonl).
+	Interventions string `json:"interventions"`
+	// CaddyAccessLog is the proxy's JSON access log.
+	CaddyAccessLog string `json:"caddy_access_log"`
+}
+
+// Traffic holds the request aggregates' settings.
+type Traffic struct {
+	// LowVolumeThreshold is the fewest requests a published figure may
+	// rest on; 0 means the default, 10, and the least allowed is 5.
+	LowVolumeThreshold int `json:"low_volume_threshold"`
 }
 
 // Publish holds the operator's choices about evidence the public access
@@ -92,12 +114,14 @@ type Config struct {
 	GenericAccounts []string `json:"generic_accounts"`
 	Sources         Sources  `json:"sources"`
 	Publish         Publish  `json:"publish"`
+	Traffic         Traffic  `json:"traffic"`
 }
 
 var (
 	nameRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 	labelRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 ,()-]{0,59}$`)
 	suiteRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	hostRe  = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
 // TargetClasses are the only target classes a run may carry.
@@ -154,6 +178,14 @@ func (c *Config) validate() error {
 				return fmt.Errorf("config: app %s: service %q is not a plain name", a.Name, s)
 			}
 		}
+		if len(a.Hosts) > 10 {
+			return fmt.Errorf("config: app %s: more than 10 hosts", a.Name)
+		}
+		for _, h := range a.Hosts {
+			if !hostRe.MatchString(h) {
+				return fmt.Errorf("config: app %s: host %q is not a plain host name", a.Name, h)
+			}
+		}
 	}
 	for _, d := range c.Disks {
 		if !labelRe.MatchString(d.Label) || d.Path == "" {
@@ -169,6 +201,9 @@ func (c *Config) validate() error {
 		if !suiteRe.MatchString(x.Suite) || !TargetClasses[x.TargetClass] || x.Dir == "" {
 			return fmt.Errorf("config: xccdf source %q needs a suite, a dir and a known target_class", x.Suite)
 		}
+	}
+	if t := c.Traffic.LowVolumeThreshold; t != 0 && t < 5 {
+		return fmt.Errorf("config: traffic.low_volume_threshold must be 0 (the default, 10) or at least 5")
 	}
 	if c.Sources.LiveStateTargetClass == "" {
 		c.Sources.LiveStateTargetClass = c.TargetClass

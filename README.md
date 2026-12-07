@@ -17,6 +17,8 @@ connection.
 | Memory, swap, CPU and load | `/proc/meminfo`, `/proc/stat`, `/proc/loadavg` | `summary.json`, `history.json` |
 | Disk and inode use | `statfs` on each configured path | `summary.json`, by the disk's label only |
 | Containers and app memory | the cgroup v2 tree, and the Compose labels in Docker's `config.v2.json` | `services.json`, by the app's allowlisted name only |
+| Each app's version, declaration and limits | the image's `org.opencontainers.image.revision` and `org.vps-app-kit.declaration` labels and its image ID in `config.v2.json`; the memory and process limits, read-only root, no-new-privileges and dropped capabilities in `hostconfig.json` | `services.json`, per app |
+| Evidence records | a folder of `backbar.evidence/1` and `backbar.cost/1` records the operator places (`records_dir`): drills, benchmarks, costs, the availability checker's history, security claims | `records/index.json` and `records/<id>.json` |
 | The weekly CIS scan | `/var/lib/vps-notify/cis-scan/results.xml` (`vps-cis-scan`), or a `make cis-scan` report folder | `assurance/cis-host/<run_id>.json` |
 | The CIS exception register | `ansible/cis/rule-map.tsv` and `exception-groups.tsv` in the deployed scaffold | each excepted rule's register section and title |
 | Expected scan results | `/usr/local/lib/vps-scaffold/cis/expected-results.tsv` | an expected failure as an accepted exception |
@@ -25,9 +27,9 @@ connection.
 | Deploys | `/var/lib/vps-deploy/history` and the deploy journal, exported as JSON by the unit | `deployments.json` |
 | Backup freshness | `/var/lib/vps-backup/success/<service>` | `summary.json`, only when the operator publishes it |
 
-Traffic (request rate, latency and errors from Caddy's access log) is not
-collected yet. The snapshot says so, with the status `not measured`, rather
-than showing a number.
+| Scheduled jobs | the scaffold's job records, `/var/lib/vps-notify/job-results/<unit>.json`, for backups, backup checks, restore drills, host maintenance, security updates and the scans | `timeline.json` |
+| Interventions | the scaffold's interventions ledger, `/var/lib/vps-notify/interventions.jsonl` (Machine #330), when it exists | `timeline.json`, by time and kind only |
+| Requests | Caddy's JSON access log (`caddy_access_log`), read from where the last run stopped | `traffic.json` and the summary's request figures |
 
 ## What it publishes
 
@@ -47,7 +49,14 @@ each. The newest five snapshots are kept.
     deployments.json         deployment record
     assurance/index.json     assurance index: every suite, including those not yet checked
     assurance/<suite>/<run_id>.json   live assurance run
+    timeline.json            operational timeline: deploys, scheduled jobs, interventions, app updates
+    traffic.json             live measurement: requests, errors and latency per app
+    records/index.json       evidence records (status "not configured" without records_dir)
+    records/<id>.json        one backbar.evidence/1 or backbar.cost/1 record
 ```
+
+A Monitor that predates `records/`, `timeline.json` and `traffic.json`
+refuses a snapshot holding them, so update Monitor before this collector.
 
 Every file carries `"schema": "backbar.monitor.run/1"` and a `kind`, and holds
 one kind of evidence only. The manifest carries
@@ -95,6 +104,78 @@ stays published. The scaffold's role accounts (`deploy`, `admin`) and the
 cloud image's `ubuntu` account are named in public documentation and are
 listed in `generic_accounts`, so the check allows them.
 
+### Per-app detail
+
+Each app's row names its version (the image's source revision and image ID,
+each cut to 12 characters, and only when `publish.release_ids` is set), when
+its main container last started, its limits, and the allowlisted part of its
+declaration: the data class, the outside hosts it may call, whether it sends
+mail (never the mail server), and how many roles, member groups, public
+paths and webhooks it declares (never their names or paths). When the app's main
+container (the Compose service named after the app) is stopped, the
+declaration reads "not running", with `last_seen`, when it stopped; another
+service's container never supplies an app's declaration. A declaration
+that is not schema 1, names another app, or lists an outside host that is
+not a plain DNS name is refused whole. A limit the configuration does not
+set is `not set`, with no value. Nothing else in `config.v2.json` or
+`hostconfig.json` (the environment, mounts, ports, other labels) is read.
+
+### Evidence records
+
+Each file in `records_dir` holds one record. A record is decoded strictly
+(an unknown field, or a key in the wrong case, refuses it), checked against
+its format's rules (missing is never zero, a pass or fail carries proof,
+counts agree with the outcome, a gap has a reason, a cost not recorded has
+no amount, nothing in the future), and passed through the leak check. A
+record that fails is refused alone and counted in the index, never named.
+Two files with one ID are both refused. The formats are defined in the
+examples repository's `evidence/` folder.
+
+### The operational timeline
+
+Each run reads the deploy history, the allowlisted job records and the
+interventions ledger, and keeps each event once in the private state, so an
+event outlives the single record it came from. Only derived values are kept
+or published: the kind, the outcome, the time, an allowlisted app name, a
+release prefix when release identifiers are published, and a fixed sentence
+for a failure chosen by systemd's result. A job's own failure text and the
+ledger's person, detail and boot ID are never read into the state. A
+failure, roll-back or hold is kept for 400 days; other events for 30 days.
+Consecutive successes of one kind on one UTC day are merged into one event
+with a count; a failure is never merged. An app update is recorded when an
+app's image revision changes between runs. Without the ledger, the source
+reads "not recorded". An intervention's ID is a keyed hash of its line, under
+a key kept only in the private state, so rotating the ledger never lists one
+twice and the ID cannot be worked back to the person. A ledger over 4 MiB is
+read from its last 4 MiB, and the source says older entries were not read.
+
+### Requests
+
+Only four fields of each log line are decoded: `ts`, `request.host`,
+`status` and `duration`. The address, path, query, headers and user name are
+never kept or published. Each request is counted in its app's five-minute
+bucket (a host on no app's list counts as other), with client errors,
+server errors and a latency histogram whose edges are 1, 2, 5, 10, 20, 50,
+100, 200, 300, 500, 750, 1000, 2000, 5000 and 10000 ms; a quantile is the
+upper edge of its bucket. Seven days are kept.
+
+Every published figure is a sum of published hour cells. A cell is one
+app's requests in one complete UTC hour, and it is final once the reader has
+caught up with the log at least a minute after the hour ended. An app's
+cell is published when it holds at least the low-volume threshold (default
+10, at least 5); the cells under it, and requests to unlisted hosts, make
+up other's cell, published on the same rule; the total is the published
+cells only. The 1h view is the last complete hour, the 24h view the last 24
+complete hours, and the 7d view the last seven complete UTC days, each day
+the sum of that key's published hours. Because every figure is built from
+the same published cells, neither two snapshots nor two views can be
+subtracted to give a count below the threshold, and nothing of the
+incomplete hour is published. A line over 16 KiB, a line with an
+unparseable time, and lines older than seven days or ahead of the clock are
+skipped and counted. The log must be a regular file; it is opened without
+following links and without blocking. The cursor follows a renamed log, as
+Caddy rotates it.
+
 ## Bounds
 
 | Input | Limit |
@@ -105,6 +186,12 @@ listed in `generic_accounts`, so the check allows them.
 | Live-state output | 64 KiB, 200 checks |
 | The deploy journal export | 8 MiB |
 | Containers | 300 |
+| A container's `hostconfig.json` | 256 KiB |
+| An app's declaration label | 64 KiB, 20 outside hosts |
+| Evidence records | 200 records, 64 KiB each, also once encoded |
+| A job record | 16 KiB |
+| The interventions ledger | 4 MiB, 4 KiB a line |
+| The proxy's log | 16 MiB read a run, 16 KiB a line |
 | One published file | 2 MiB |
 | One snapshot | 16 MiB, 400 files |
 

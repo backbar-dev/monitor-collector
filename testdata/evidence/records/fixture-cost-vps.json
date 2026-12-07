@@ -1,0 +1,28 @@
+{
+ "schema": "backbar.cost/1",
+ "id": "fixture-cost-vps",
+ "period": "2026-12",
+ "line": "vps",
+ "ledger": "ordinary",
+ "subject": "A fixture cost line.",
+ "status": "not recorded",
+ "amount": null,
+ "currency": null,
+ "basis": "not recorded",
+ "reason": "A fixture with no figure.",
+ "observed_at": null,
+ "source": {
+  "kind": "invoice",
+  "name": "not yet supplied"
+ },
+ "method": "A fixture.",
+ "evidence": [
+  {
+   "label": "Invoice",
+   "withheld": "a fixture for tests"
+  }
+ ],
+ "freshness": {
+  "historical": true
+ }
+}

@@ -1,0 +1,1 @@
+{"Memory": 268435456, "PidsLimit": 128, "ReadonlyRootfs": true, "SecurityOpt": ["no-new-privileges:true"], "CapDrop": ["ALL"], "Binds": ["/srv/secret-data:/data"], "PortBindings": {"8080/tcp": [{"HostIp": "192.0.2.10", "HostPort": "8080"}]}, "ExtraHosts": ["vm-fixture-7:192.0.2.10"]}

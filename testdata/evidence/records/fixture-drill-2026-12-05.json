@@ -1,0 +1,53 @@
+{
+ "schema": "backbar.evidence/1",
+ "id": "fixture-drill-2026-12-05",
+ "subject": "A fixture recovery drill rebuilt a test server from its backups.",
+ "source": {
+  "kind": "drill",
+  "name": "drillbox",
+  "version": null
+ },
+ "observed_at": "2026-12-05T10:00:00Z",
+ "scope": {
+  "kind": "server",
+  "name": "drill box",
+  "environment": "drill",
+  "traffic": "synthetic"
+ },
+ "release": {
+  "component": "machine",
+  "version": null,
+  "commit": "abcdef1"
+ },
+ "outcome": "fail",
+ "method": "A fixture: no drill ran.",
+ "counts": {
+  "pass": 3,
+  "fail": 1,
+  "error": 0,
+  "not_checked": 0,
+  "not_applicable": 0,
+  "accepted_exception": 0
+ },
+ "freshness": {
+  "historical": true
+ },
+ "evidence": [
+  {
+   "label": "Fixture",
+   "withheld": "a fixture for tests"
+  }
+ ],
+ "topic": "drill",
+ "category": "recovery",
+ "measures": [
+  {
+   "name": "recovery_minutes",
+   "label": "Time to recover",
+   "unit": "minutes",
+   "value": null,
+   "status": "not measured",
+   "reason": "The fixture drill did not finish."
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "schema": "backbar.evidence/1",
+ "id": "fixture-leaks-an-address",
+ "subject": "Checked the server at 192.0.2.10.",
+ "source": {
+  "kind": "host",
+  "name": "fixture"
+ },
+ "observed_at": "2026-12-05T10:00:00Z",
+ "scope": {
+  "kind": "server",
+  "name": "fixture",
+  "environment": "local"
+ },
+ "release": {
+  "component": "machine",
+  "version": null,
+  "commit": null
+ },
+ "outcome": "pass",
+ "method": "A fixture that must be refused.",
+ "freshness": {
+  "historical": true
+ },
+ "evidence": [
+  {
+   "label": "Fixture",
+   "withheld": "a fixture"
+  }
+ ]
+}

@@ -22,7 +22,7 @@ const (
 )
 
 // relPathRe is the shape of every path inside a snapshot.
-var relPathRe = regexp.MustCompile(`^(?:[a-z]+\.json|assurance/index\.json|assurance/[a-z0-9-]+/[A-Za-z0-9-]+\.json)$`)
+var relPathRe = regexp.MustCompile(`^(?:[a-z]+\.json|assurance/index\.json|assurance/[a-z0-9-]+/[A-Za-z0-9-]+\.json|records/index\.json|records/[a-z0-9][a-z0-9._-]{2,119}\.json)$`)
 
 // Builder collects the encoded files of one snapshot.
 type Builder struct {
@@ -65,6 +65,16 @@ func (b *Builder) Add(rel string, v any) error {
 	}
 	b.files[rel] = data
 	return nil
+}
+
+// Clean reports whether v would pass the leak check, without adding it.
+// It lets one record be refused alone rather than refusing the snapshot.
+func (b *Builder) Clean(v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return b.guard.Check(data)
 }
 
 // Publish writes the snapshot under outDir/snapshots/<stamp>, then points
