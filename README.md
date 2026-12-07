@@ -230,9 +230,9 @@ figures still need repeating on the reference VPS.
 The `deploy/` folder holds the systemd unit and timer and an example
 configuration. The unit runs in the background slice at idle priority, with
 `MemoryMax=64M`, no network and write access to its two folders only. The
-Monitor app mounts `/var/lib/backbar-monitor/public` read-only. Nothing in
-this repository is deployed yet; the scaffold (Machine) is where the unit and
-its configuration will live.
+Monitor app mounts `/var/lib/backbar-monitor/public` read-only. The scaffold's
+`monitor-collector` role (vps-base-template) installs a pinned release with
+the same unit and timer, off unless the inventory turns it on.
 
 ## The owner's decisions (2026-12-07)
 
