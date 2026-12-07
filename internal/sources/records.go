@@ -44,6 +44,17 @@ var (
 	urlPrefixes = []string{"https://", "evidence/", "sessions/", "rejected-builds/"}
 )
 
+// basisSources gives the source kinds each basis may have on a recorded
+// cost line, matching the examples repository's validate.py.
+var basisSources = map[string][]string{
+	"invoice":    {"invoice"},
+	"billing":    {"provider-billing", "ledger"},
+	"list-price": {"price-list"},
+	"usage":      {"usage", "provider-billing"},
+	"amortised":  {"invoice", "registrar"},
+	"no cost":    {"licence"},
+}
+
 func oneOf(v string, set ...string) bool {
 	for _, s := range set {
 		if v == s {
@@ -456,11 +467,11 @@ func checkCost(r *Record, keys map[string]json.RawMessage, now time.Time) string
 	}
 	if !oneOf(r.Line, "vps", "backup-storage", "email", "domain", "monitoring", "drill-infrastructure", "ci", "backbar") ||
 		!oneOf(r.Ledger, "ordinary", "demonstration") ||
-		!oneOf(r.Basis, "invoice", "usage", "amortised", "no cost", "not recorded") {
+		!oneOf(r.Basis, "invoice", "billing", "list-price", "usage", "amortised", "no cost", "not recorded") {
 		return "line, ledger or basis"
 	}
 	if r.Source == nil || r.Source.Name == "" || r.Source.Version != nil ||
-		!oneOf(r.Source.Kind, "invoice", "provider-billing", "usage", "registrar", "licence", "none") {
+		!oneOf(r.Source.Kind, "invoice", "provider-billing", "price-list", "usage", "registrar", "licence", "ledger", "none") {
 		return "source"
 	}
 	switch r.Status {
@@ -475,6 +486,20 @@ func checkCost(r *Record, keys map[string]json.RawMessage, now time.Time) string
 		}
 		if r.Basis == "no cost" && (*r.Amount != 0 || r.Line != "backbar") {
 			return "only Backbar has no cost"
+		}
+		// A recorded basis fixes its source kind, so no figure can claim
+		// to be an invoice, a bill or a price unless its source is one.
+		if !oneOf(r.Source.Kind, basisSources[r.Basis]...) {
+			return "the basis and the source kind disagree"
+		}
+		if r.Basis == "list-price" {
+			cited := false
+			for _, l := range r.Evidence {
+				cited = cited || strings.HasPrefix(l.URL, "https://")
+			}
+			if !cited {
+				return "a list price cites the page it was read from"
+			}
 		}
 	default:
 		return "status"
