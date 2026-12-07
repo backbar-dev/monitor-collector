@@ -164,6 +164,9 @@ func (c *Config) validate() error {
 	if c.KeepSnapshots == 0 {
 		c.KeepSnapshots = 5
 	}
+	if c.KeepSnapshots < 2 || c.KeepSnapshots > 50 {
+		return fmt.Errorf("config: keep_snapshots must be 2 to 50")
+	}
 	if len(c.Apps) > 50 || len(c.Disks) > 8 || len(c.Backups) > 50 || len(c.Sources.XCCDF) > 4 {
 		return fmt.Errorf("config: too many apps, disks, backups or scan sources")
 	}

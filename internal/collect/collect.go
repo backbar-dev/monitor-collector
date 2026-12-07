@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -682,15 +683,21 @@ func publishedTrafficEnd(outDir string) (time.Time, bool) {
 	if err != nil {
 		return time.Time{}, false
 	}
+	// Snapshot folders, newest first; the 100 newest are enough, since the
+	// collector keeps far fewer.
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && snapshotNameRe.MatchString(e.Name()) {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(names)))
+	if len(names) > 100 {
+		names = names[:100]
+	}
 	var end time.Time
-	for n, e := range entries {
-		if n >= 100 {
-			break
-		}
-		if !e.IsDir() || !snapshotNameRe.MatchString(e.Name()) {
-			continue
-		}
-		p := filepath.Join(outDir, "snapshots", e.Name(), "traffic.json")
+	for _, name := range names {
+		p := filepath.Join(outDir, "snapshots", name, "traffic.json")
 		if info, err := os.Lstat(p); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
