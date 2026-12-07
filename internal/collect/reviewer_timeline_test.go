@@ -319,12 +319,13 @@ func TestReviewerTimelineBoundedInputs(t *testing.T) {
 	os.WriteFile(filepath.Join(jobs, rvJobFile("backup")), []byte(`{"unit":"backup.service","last_attempt":`+
 		itoa(int(now.Add(-time.Hour).Unix()))+`,"result":"exit-code","failure_reason":"`+strings.Repeat("p", 17<<10)+`"}`), 0o640)
 	os.WriteFile(filepath.Join(jobs, rvJobFile("vuln-scan")), []byte("\x00\xff not json"), 0o640)
-	// A ledger whose only well-formed line is beyond 4 MiB.
+	// A ledger whose only well-formed line is more than 4 MiB before its end
+	// (round 2: only the last 4 MiB is read).
 	var b strings.Builder
-	for b.Len() < 4<<20+1024 {
+	b.WriteString(rvInterventionLine(now.Add(-time.Hour), rvKnownInterventionKind, "Beyondlimit Person", "x", "x") + "\n")
+	for b.Len() < 4<<20+2048 {
 		b.WriteString(`{"time":"broken"}` + "\n")
 	}
-	b.WriteString(rvInterventionLine(now.Add(-time.Hour), rvKnownInterventionKind, "Beyondlimit Person", "x", "x") + "\n")
 	os.WriteFile(ledger, []byte(b.String()), 0o640)
 	out := rvRun(t, cfg, now)
 	if evs := rvEvents(t, out, "backup"); len(evs) != 0 {
@@ -334,7 +335,7 @@ func TestReviewerTimelineBoundedInputs(t *testing.T) {
 		t.Errorf("a job file that is not JSON was read: %v", evs)
 	}
 	if evs := rvEvents(t, out, "intervention"); len(evs) != 0 {
-		t.Errorf("a line beyond the 4 MiB limit was read: %v", evs)
+		t.Errorf("a line before the last 4 MiB of the ledger was read: %v", evs)
 	}
 	rvNoNeedles(t, out, "published", []string{"Beyondlimit", "ppppppppp"})
 }

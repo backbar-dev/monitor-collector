@@ -323,20 +323,23 @@ func tail(path string, limit int64) ([]byte, bool, error) {
 		data, err := io.ReadAll(io.LimitReader(f, limit))
 		return data, false, err
 	}
-	if _, err := f.Seek(info.Size()-limit, io.SeekStart); err != nil {
+	// Read one byte before the cut too: when it ends a line, the first line
+	// read is whole and is kept; otherwise the first line was cut and is
+	// dropped.
+	if _, err := f.Seek(info.Size()-limit-1, io.SeekStart); err != nil {
 		return nil, false, err
 	}
-	data, err := io.ReadAll(io.LimitReader(f, limit))
-	if err != nil {
-		return nil, false, err
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || len(data) == 0 {
+		return nil, true, err
 	}
-	// The first line was cut; drop it.
+	if data[0] == '\n' {
+		return data[1:], true, nil
+	}
 	if i := bytes.IndexByte(data, '\n'); i >= 0 {
-		data = data[i+1:]
-	} else {
-		data = nil
+		return data[i+1:], true, nil
 	}
-	return data, true, nil
+	return nil, true, nil
 }
 
 // AppVersions records an app update when an app's revision differs from

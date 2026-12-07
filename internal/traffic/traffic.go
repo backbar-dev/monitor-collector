@@ -79,7 +79,11 @@ type State struct {
 	// CaughtUp is the last time a read reached the end of the log, so every
 	// line written before it has been counted.
 	CaughtUp int64 `json:"caught_up"`
-	path     string
+	// Final is the end of the last hour published as final (Unix seconds).
+	// A line for an hour before it is skipped, so a published hour never
+	// changes.
+	Final int64 `json:"final"`
+	path  string
 }
 
 // Load reads the state from stateDir.
@@ -210,6 +214,10 @@ func (st *State) count(ln []byte, hosts map[string]string, now time.Time) {
 	if !ok {
 		app = Other
 	}
+	if st.Final > 0 && at.Unix() < st.Final {
+		st.Skipped++
+		return
+	}
 	b := at.Truncate(Bucket).Unix()
 	m := st.Buckets[b]
 	if m == nil {
@@ -328,6 +336,9 @@ func (st *State) Publish(apps []string, threshold int, configured, readOK bool, 
 			pub["total"] = total
 		}
 		cells[h] = pub
+	}
+	if !asOf.IsZero() && asOf.Unix() > st.Final {
+		st.Final = asOf.Unix()
 	}
 	if len(cells) == 0 {
 		status, reason := snapshot.NotMeasured, "No complete hour of requests has been read yet."

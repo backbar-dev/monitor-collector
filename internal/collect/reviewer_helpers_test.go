@@ -227,6 +227,7 @@ type rvCtr struct {
 	Service    string
 	Running    bool
 	StartedAt  string
+	FinishedAt string // Docker's State.FinishedAt; empty means the zero time
 	Image      string
 	Labels     map[string]string
 	HostConfig *string // the raw hostconfig.json; nil leaves the file out
@@ -291,10 +292,14 @@ func rvWriteDocker(t *testing.T, root string, ctrs []rvCtr) string {
 		for k, v := range c.Labels {
 			labels[k] = v
 		}
+		finished := c.FinishedAt
+		if finished == "" {
+			finished = "0001-01-01T00:00:00Z"
+		}
 		meta := map[string]any{
 			"ID": c.ID, "Name": "/deploy-" + c.Service + "-1", "Image": c.Image,
 			"State": map[string]any{"Running": c.Running, "Pid": 4242, "StartedAt": c.StartedAt,
-				"FinishedAt": "0001-01-01T00:00:00Z"},
+				"FinishedAt": finished},
 			"RestartCount": 0,
 			"Config": map[string]any{"Hostname": "vm-fixture-7", "Image": "registry.example.invalid/private-image",
 				"Env":    []string{"SECRET_KEY=fixture-not-a-real-secret", "DATABASE_URL=sqlite:///data/app.db"},
