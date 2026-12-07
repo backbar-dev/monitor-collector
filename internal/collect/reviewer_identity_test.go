@@ -271,3 +271,21 @@ func TestReviewerIdentityStateKeepsNoOutput(t *testing.T) {
 	rvRun(t, cfg, fixedNow)
 	rvNoNeedles(t, cfg.StateDir, "state", rvHealthNeedles)
 }
+
+// A report older than IdentityFreshFor (15 minutes, the builder's choice on
+// the open point) no longer describes the running app: the healthcheck may
+// have stopped while the container runs on.
+func TestReviewerIdentityStaleReportIsNull(t *testing.T) {
+	for name, c := range map[string]struct {
+		age  time.Duration
+		want bool
+	}{"14 minutes old": {14 * time.Minute, true}, "16 minutes old": {16 * time.Minute, false}, "a day old": {24 * time.Hour, false}} {
+		t.Run(name, func(t *testing.T) {
+			end := fixedNow.Add(-c.age).Format(time.RFC3339Nano)
+			_, ic, _ := rvIdentityRun(t, nil, []rvHealth{{end, "gateway-assertion=enforce\n", 0}})
+			if (ic != nil) != c.want {
+				t.Errorf("a report %s: identity_check = %v", name, ic)
+			}
+		})
+	}
+}
