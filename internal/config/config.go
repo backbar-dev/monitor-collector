@@ -73,6 +73,11 @@ type Sources struct {
 	// per file, that the operator publishes: drills, benchmarks, costs, the
 	// availability checker's history and security claims.
 	RecordsDir string `json:"records_dir"`
+	// ExternalRecordsDir holds the one record that Machine's
+	// availability-fetch role writes from the independent availability
+	// checker's history. Only availability.json is read there, and only an
+	// availability record whose source is external.
+	ExternalRecordsDir string `json:"external_records_dir"`
 	// JobResults is the scaffold's job-results folder
 	// (/var/lib/vps-notify/job-results), one <unit>.json per scheduled job.
 	JobResults string `json:"job_results"`
@@ -154,6 +159,9 @@ func (c *Config) validate() error {
 	}
 	if c.OutDir == "" || c.StateDir == "" {
 		return fmt.Errorf("config: out_dir and state_dir are required")
+	}
+	if c.Sources.ExternalRecordsDir != "" && c.Sources.ExternalRecordsDir == c.Sources.RecordsDir {
+		return fmt.Errorf("config: external_records_dir must differ from records_dir")
 	}
 	if !TargetClasses[c.TargetClass] {
 		return fmt.Errorf("config: target_class %q is not one of the known classes", c.TargetClass)

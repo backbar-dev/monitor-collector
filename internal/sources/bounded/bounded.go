@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 )
 
 // ErrTooLarge is returned for a file over its limit.
@@ -15,7 +16,18 @@ var ErrTooLarge = errors.New("input over its size limit")
 // ReadFile reads path whole, refusing a file larger than limit bytes, a
 // directory or anything that is not a regular file.
 func ReadFile(path string, limit int64) ([]byte, error) {
-	f, err := Open(path, limit)
+	return readFile(path, limit, 0)
+}
+
+// ReadFileNoFollow is ReadFile for a file in a folder someone else writes,
+// such as the records folders: a link at the last component is refused,
+// never followed.
+func ReadFileNoFollow(path string, limit int64) ([]byte, error) {
+	return readFile(path, limit, syscall.O_NOFOLLOW)
+}
+
+func readFile(path string, limit int64, flags int) ([]byte, error) {
+	f, err := open(path, limit, flags)
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +44,15 @@ func ReadFile(path string, limit int64) ([]byte, error) {
 
 // Open opens a regular file no larger than limit.
 func Open(path string, limit int64) (*os.File, error) {
-	f, err := os.Open(path)
+	return open(path, limit, 0)
+}
+
+func open(path string, limit int64, flags int) (*os.File, error) {
+	// No waiting on a named pipe swapped in after the caller looked at the
+	// entry: the regular-file check below refuses what is opened. Configured
+	// paths may be links (/etc/machine-id is on some systems); files in a
+	// folder someone else writes are opened with O_NOFOLLOW as well.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|flags, 0)
 	if err != nil {
 		return nil, err
 	}

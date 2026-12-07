@@ -414,8 +414,27 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 	recs := snapshot.Records{Schema: snapshot.Schema, Kind: snapshot.KindRecords, GeneratedAt: stamp,
 		Status: "not configured", Reason: "This server publishes no evidence records.", Records: []snapshot.RecordRef{}}
 	recordBytes := 0
-	if src.RecordsDir != "" {
-		list, refused, err := sources.ReadRecords(src.RecordsDir, now)
+	if src.RecordsDir != "" || src.ExternalRecordsDir != "" {
+		var list []sources.Record
+		refused := 0
+		var err error
+		if src.RecordsDir != "" {
+			list, refused, err = sources.ReadRecords(src.RecordsDir, now)
+		}
+		if err == nil && src.ExternalRecordsDir != "" {
+			// The external folder may not exist yet: the fetcher has not
+			// run. That is no records, not a failure of the operator's.
+			ext, extRefused, extErr := sources.ReadExternalRecords(src.ExternalRecordsDir, now)
+			if extErr != nil && !errors.Is(extErr, fs.ErrNotExist) {
+				// An external folder that exists but cannot be read is
+				// counted, so the record's absence is never silent.
+				fmt.Fprintf(os.Stderr, "monitor-collector: external records: %v\n", extErr)
+				extRefused++
+			}
+			var dup int
+			list, dup = sources.MergeRecords(list, ext)
+			refused += extRefused + dup
+		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "monitor-collector: records: %v\n", err)
 			recs.Status, recs.Reason = snapshot.Unavailable, "The evidence records could not be read."
