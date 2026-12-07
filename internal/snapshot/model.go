@@ -166,7 +166,9 @@ type App struct {
 	Restarts          Metric `json:"restarts"`
 	OOMKills          Metric `json:"oom_kills"`
 	// StartedAt is when the app's primary container last started, or nil.
-	StartedAt   *string     `json:"started_at"`
+	StartedAt *string `json:"started_at"`
+	// LastSeen is when the main container stopped, when it is not running.
+	LastSeen    *string     `json:"last_seen"`
 	Version     Version     `json:"version"`
 	Limits      Limits      `json:"limits"`
 	Declaration Declaration `json:"declaration"`
@@ -205,6 +207,8 @@ const (
 	Declared    = "declared"
 	NotDeclared = "not declared"
 	Refused     = "refused"
+	// NotRunning: the main container is stopped, so its label is not read.
+	NotRunning = "not running"
 )
 
 // Declaration is the allowlisted part of the app's declaration, the label

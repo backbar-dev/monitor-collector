@@ -111,7 +111,10 @@ each cut to 12 characters, and only when `publish.release_ids` is set), when
 its main container last started, its limits, and the allowlisted part of its
 declaration: the data class, the outside hosts it may call, whether it sends
 mail (never the mail server), and how many roles, member groups, public
-paths and webhooks it declares (never their names or paths). A declaration
+paths and webhooks it declares (never their names or paths). When the app's main
+container (the Compose service named after the app) is stopped, the
+declaration reads "not running", with `last_seen`, when it stopped; another
+service's container never supplies an app's declaration. A declaration
 that is not schema 1, names another app, or lists an outside host that is
 not a plain DNS name is refused whole. A limit the configuration does not
 set is `not set`, with no value. Nothing else in `config.v2.json` or
@@ -141,7 +144,10 @@ failure, roll-back or hold is kept for 400 days; other events for 30 days.
 Consecutive successes of one kind on one UTC day are merged into one event
 with a count; a failure is never merged. An app update is recorded when an
 app's image revision changes between runs. Without the ledger, the source
-reads "not recorded".
+reads "not recorded". An intervention's ID is a keyed hash of its line, under
+a key kept only in the private state, so rotating the ledger never lists one
+twice and the ID cannot be worked back to the person. A ledger over 4 MiB is
+read from its last 4 MiB, and the source says older entries were not read.
 
 ### Requests
 
@@ -151,17 +157,24 @@ never kept or published. Each request is counted in its app's five-minute
 bucket (a host on no app's list counts as other), with client errors,
 server errors and a latency histogram whose edges are 1, 2, 5, 10, 20, 50,
 100, 200, 300, 500, 750, 1000, 2000, 5000 and 10000 ms; a quantile is the
-upper edge of its bucket. Seven days are kept. Only complete buckets are
-published, so the figures are at least one bucket late. In each window an
-app with fewer requests than the low-volume threshold (default 10, at least
-5) is counted with other, and no figure over fewer requests than the
-threshold is published, in a row or a series point. The total, and the
-summary's request rate, p95 and error share, include other only when other
-is itself published, so the total never gives back a hidden count. A line
-over 16 KiB, a line with an unparseable time, and lines older than seven
-days or ahead of the clock are skipped and counted. The cursor follows a
-renamed log, as Caddy rotates it; a log copied and truncated in place is
-detected only when it is shorter than the last offset.
+upper edge of its bucket. Seven days are kept.
+
+Every published figure is a sum of published hour cells. A cell is one
+app's requests in one complete UTC hour, and it is final once the reader has
+caught up with the log at least a minute after the hour ended. An app's
+cell is published when it holds at least the low-volume threshold (default
+10, at least 5); the cells under it, and requests to unlisted hosts, make
+up other's cell, published on the same rule; the total is the published
+cells only. The 1h view is the last complete hour, the 24h view the last 24
+complete hours, and the 7d view the last seven complete UTC days, each day
+the sum of that key's published hours. Because every figure is built from
+the same published cells, neither two snapshots nor two views can be
+subtracted to give a count below the threshold, and nothing of the
+incomplete hour is published. A line over 16 KiB, a line with an
+unparseable time, and lines older than seven days or ahead of the clock are
+skipped and counted. The log must be a regular file; it is opened without
+following links and without blocking. The cursor follows a renamed log, as
+Caddy rotates it.
 
 ## Bounds
 

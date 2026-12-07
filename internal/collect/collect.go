@@ -477,8 +477,12 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 	ivOK := false
 	if src.Interventions != "" {
 		if _, err := os.Stat(src.Interventions); err == nil {
-			ivOK = tl.Interventions(src.Interventions, now)
+			var cut bool
+			ivOK, cut = tl.Interventions(src.Interventions, now)
 			srcState("interventions", true, ivOK, "")
+			if ivOK && cut {
+				tlDoc.Sources[len(tlDoc.Sources)-1].Reason = "Entries older than the last 4 MiB of the ledger were not read."
+			}
 		} else {
 			srcState("interventions", false, false, "No interventions ledger exists on this server yet.")
 		}

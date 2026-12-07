@@ -17,21 +17,29 @@ var (
 	imageIDRe  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
-// primary picks the container that speaks for an app: the one whose Compose
-// service is the app's name (the web-facing service is named after the
-// app's folder), else the first configured service that has a container,
-// preferring a running one.
-func primary(a config.App, mine []host.Container) (host.Container, bool) {
+// primary picks the container that speaks for an app: the one whose
+// Compose service is the app's name (the web-facing service is named after
+// the app's folder), preferring a running one. Only when the app has no
+// such container is the first configured service with a container used,
+// and own is then false: that container's image belongs to another service.
+func primary(a config.App, mine []host.Container) (c host.Container, own, ok bool) {
 	for _, running := range []bool{true, false} {
-		for _, want := range append([]string{a.Name}, a.Services...) {
-			for _, c := range mine {
-				if c.Service == want && (c.Running || !running) {
-					return c, true
+		for _, x := range mine {
+			if x.Service == a.Name && (x.Running || !running) {
+				return x, true, true
+			}
+		}
+	}
+	for _, running := range []bool{true, false} {
+		for _, want := range a.Services {
+			for _, x := range mine {
+				if x.Service == want && (x.Running || !running) {
+					return x, false, true
 				}
 			}
 		}
 	}
-	return host.Container{}, false
+	return host.Container{}, false, false
 }
 
 // appVersion is the app's release, published only when the operator
@@ -95,8 +103,12 @@ func appLimits(c host.Container, stamp string) snapshot.Limits {
 }
 
 // startedAt is the container's last start, in UTC to the second, or nil.
-func startedAt(c host.Container, now time.Time) *string {
-	t, err := time.Parse(time.RFC3339Nano, c.StartedAt)
+func startedAt(c host.Container, now time.Time) *string { return dockerTime(c.StartedAt, now) }
+
+// dockerTime is one of Docker's times in UTC to the second, or nil when it
+// is unset (Docker writes the zero time) or in the future.
+func dockerTime(s string, now time.Time) *string {
+	t, err := time.Parse(time.RFC3339Nano, s)
 	if err != nil || t.Year() < 2000 || t.After(now.Add(5*time.Minute)) {
 		return nil
 	}
@@ -117,7 +129,7 @@ func appRevisions(cfg *config.Config, cs []host.Container) map[string]string {
 				}
 			}
 		}
-		if c, ok := primary(a, mine); ok && revisionRe.MatchString(c.Revision) {
+		if c, _, ok := primary(a, mine); ok && revisionRe.MatchString(c.Revision) {
 			out[a.Name] = c.Revision[:min(12, len(c.Revision))]
 		}
 	}
@@ -127,7 +139,7 @@ func appRevisions(cfg *config.Config, cs []host.Container) map[string]string {
 // describeApp fills an app's version, limits, declaration and start time
 // from its primary container.
 func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *snapshot.App, stamp string) {
-	c, ok := primary(a, mine)
+	c, own, ok := primary(a, mine)
 	if !ok {
 		why := "The app has no container on this host."
 		app.Version = snapshot.Version{Status: snapshot.VersionUnknown, Reason: why}
@@ -140,10 +152,19 @@ func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *s
 	}
 	app.Version = appVersion(c, cfg.Publish.ReleaseIDs)
 	app.Limits = appLimits(c, stamp)
-	app.Declaration = sources.ParseDeclaration(c.Declaration, c.DeclarationTooLarge, a.Name)
-	if c.Running {
-		if now, err := time.Parse(time.RFC3339, stamp); err == nil {
-			app.StartedAt = startedAt(c, now)
-		}
+	now, _ := time.Parse(time.RFC3339, stamp)
+	switch {
+	case !c.Running:
+		// A stopped main container is not running, never refused.
+		app.Declaration = snapshot.Declaration{Status: snapshot.NotRunning,
+			Reason: "The app's main container is not running, so its declaration is not shown."}
+		app.LastSeen = dockerTime(c.FinishedAt, now)
+	case !own:
+		app.Declaration = snapshot.Declaration{Status: snapshot.NotDeclared,
+			Reason: "The app has no container named after it, so its declaration is not read."}
+		app.StartedAt = startedAt(c, now)
+	default:
+		app.Declaration = sources.ParseDeclaration(c.Declaration, c.DeclarationTooLarge, a.Name)
+		app.StartedAt = startedAt(c, now)
 	}
 }

@@ -76,6 +76,9 @@ type State struct {
 	Skipped  int                       `json:"skipped"`
 	Good     int                       `json:"good"`
 	LastRead int64                     `json:"last_read"`
+	// CaughtUp is the last time a read reached the end of the log, so every
+	// line written before it has been counted.
+	CaughtUp int64 `json:"caught_up"`
 	path     string
 }
 
@@ -176,6 +179,9 @@ func (st *State) Read(path string, hosts map[string]string, now time.Time) error
 		st.count(ln, hosts, now)
 	}
 	c.Offset += int64(consumed)
+	if c.Offset >= info.Size() && !c.Skipping {
+		st.CaughtUp = now.Unix()
+	}
 	st.prune(now)
 	return nil
 }
@@ -236,16 +242,26 @@ func (st *State) prune(now time.Time) {
 	}
 }
 
-// Window names and their steps.
-var windows = []struct {
-	Name string
-	Span time.Duration
-	Step time.Duration
-}{{"1h", time.Hour, 5 * time.Minute}, {"24h", 24 * time.Hour, time.Hour}, {"7d", 7 * 24 * time.Hour, 24 * time.Hour}}
+// Settle is how long after an hour ends the reader must have caught up
+// with the log before the hour's cells are final and may be published.
+const Settle = time.Minute
 
 // Publish builds traffic.json and the summary's three figures. apps lists
 // the allowlisted apps in order. readOK is false when the log could not be
-// read this run; the figures then end at the last good read.
+// read this run.
+//
+// Every published figure is a sum of published hour cells. A cell is one
+// key's requests in one complete UTC hour that ended at least Settle before
+// the reader last caught up with the log, so it never changes once
+// published. An app's cell is published when it holds at least threshold
+// requests; other's cell is the rest (every unpublished app cell and the
+// unlisted hosts), published on the same rule; total's cell is the
+// published app cells and the published other cell. The 24h view is the
+// last 24 such hours, the 7d view the last 7 complete UTC days (each day a
+// sum of that key's published hours), and the 1h view the last complete
+// hour. So neither two snapshots nor two views of one snapshot can be
+// subtracted to give a count below the threshold, and nothing of the
+// incomplete hour is published.
 func (st *State) Publish(apps []string, threshold int, configured, readOK bool, now time.Time) (snapshot.Traffic, [3]snapshot.Metric) {
 	stamp := now.UTC().Format(time.RFC3339)
 	tr := snapshot.Traffic{Schema: snapshot.Schema, Kind: snapshot.KindLive, GeneratedAt: stamp,
@@ -261,23 +277,60 @@ func (st *State) Publish(apps []string, threshold int, configured, readOK bool, 
 		tr.Status, tr.Reason = snapshot.NotMeasured, "The collector on this server does not read the proxy's log."
 		return tr, sumGap(snapshot.NotMeasured, tr.Reason)
 	}
-	asOf := now.Truncate(Bucket)
-	if !readOK {
-		if st.LastRead == 0 {
-			tr.Status, tr.Reason = snapshot.Unavailable, "The proxy's log could not be read."
-			return tr, sumGap(snapshot.Unavailable, tr.Reason)
-		}
-		asOf = time.Unix(st.LastRead, 0).Truncate(Bucket)
+	if !readOK && st.LastRead == 0 {
+		tr.Status, tr.Reason = snapshot.Unavailable, "The proxy's log could not be read."
+		return tr, sumGap(snapshot.Unavailable, tr.Reason)
 	}
-	complete := false
-	for b := range st.Buckets {
-		if time.Unix(b, 0).Add(Bucket).Compare(asOf) <= 0 {
-			complete = true
-			break
+	// The last final hour ends at asOf.
+	asOf := time.Unix(st.CaughtUp, 0).Add(-Settle).UTC().Truncate(time.Hour)
+	if st.CaughtUp == 0 || asOf.After(now) {
+		asOf = time.Time{}
+	}
+	// Hour cells per key, from the five-minute buckets of final hours.
+	raw := map[int64]map[string]*Agg{}
+	for b, m := range st.Buckets {
+		t := time.Unix(b, 0).UTC()
+		if asOf.IsZero() || !t.Add(Bucket).After(asOf.Add(-Keep)) || t.Add(Bucket).After(asOf) {
+			continue
+		}
+		h := t.Truncate(time.Hour).Unix()
+		if raw[h] == nil {
+			raw[h] = map[string]*Agg{}
+		}
+		for app, a := range m {
+			if raw[h][app] == nil {
+				raw[h][app] = &Agg{}
+			}
+			raw[h][app].add(a)
 		}
 	}
-	if !complete {
-		status, reason := snapshot.NotMeasured, "No requests have been read yet."
+	cells := map[int64]map[string]*Agg{} // published cells only
+	listedApp := map[string]bool{}
+	for _, a := range apps {
+		listedApp[a] = true
+	}
+	for h, m := range raw {
+		pub := map[string]*Agg{}
+		other, total := &Agg{}, &Agg{}
+		for app, a := range m {
+			if listedApp[app] && a.N >= threshold {
+				pub[app] = a
+				total.add(a)
+			} else {
+				other.add(a)
+			}
+		}
+		if other.N >= threshold {
+			pub[Other] = other
+			total.add(other)
+		}
+		if total.N > 0 {
+			pub["total"] = total
+		}
+		cells[h] = pub
+	}
+	if len(cells) == 0 {
+		status, reason := snapshot.NotMeasured, "No complete hour of requests has been read yet."
 		if st.Good == 0 && st.Skipped > 0 {
 			status, reason = snapshot.Unavailable, "No line of the proxy's log was in the expected format."
 		}
@@ -291,104 +344,66 @@ func (st *State) Publish(apps []string, threshold int, configured, readOK bool, 
 	if !readOK {
 		tr.Status, tr.Reason = snapshot.Unavailable, "The proxy's log could not be read on the last run; these figures end at the last good read."
 	}
-	measuredAt := asOf.UTC().Format(time.RFC3339)
+	measuredAt := asOf.Format(time.RFC3339)
+	// sumOf adds key's published cells over [from, to) in steps of step,
+	// giving the window's total and one point per step.
+	sumOf := func(key string, from, to time.Time, step time.Duration) (*Agg, [][2]*float64) {
+		win := &Agg{}
+		var pts [][2]*float64
+		for t := from; t.Before(to); t = t.Add(step) {
+			p := &Agg{}
+			for h := t; h.Before(t.Add(step)); h = h.Add(time.Hour) {
+				if c := cells[h.Unix()][key]; c != nil {
+					p.add(c)
+				}
+			}
+			win.add(p)
+			ts := float64(t.Unix())
+			var v *float64
+			if p.N >= threshold {
+				n := float64(p.N)
+				v = &n
+			}
+			pts = append(pts, [2]*float64{&ts, v})
+		}
+		return win, pts
+	}
+	type view struct {
+		name       string
+		from, to   time.Time
+		step, span time.Duration
+	}
+	day := asOf.Truncate(24 * time.Hour)
+	views := []view{
+		{"1h", asOf.Add(-time.Hour), asOf, time.Hour, time.Hour},
+		{"24h", asOf.Add(-24 * time.Hour), asOf, time.Hour, 24 * time.Hour},
+		{"7d", day.Add(-7 * 24 * time.Hour), day, 24 * time.Hour, 7 * 24 * time.Hour},
+	}
 	var summary [3]snapshot.Metric
-	for _, w := range windows {
-		from := asOf.Add(-w.Span)
-		win := snapshot.TrafficWindow{Name: w.Name, From: from.UTC().Format(time.RFC3339), To: measuredAt,
-			StepSeconds: int(w.Step.Seconds()), Apps: []snapshot.TrafficRow{}, Series: map[string][][2]*float64{}}
-		// Sum each app over the window, and per step.
-		totals := map[string]*Agg{}
-		steps := map[string]map[int64]*Agg{}
-		for b, m := range st.Buckets {
-			t := time.Unix(b, 0)
-			if t.Before(from) || t.Add(Bucket).After(asOf) {
-				continue
-			}
-			step := from.Add(t.Sub(from).Truncate(w.Step)).Unix()
-			for app, a := range m {
-				if totals[app] == nil {
-					totals[app] = &Agg{}
-				}
-				totals[app].add(a)
-				if steps[app] == nil {
-					steps[app] = map[int64]*Agg{}
-				}
-				if steps[app][step] == nil {
-					steps[app][step] = &Agg{}
-				}
-				steps[app][step].add(a)
+	for _, v := range views {
+		win := snapshot.TrafficWindow{Name: v.name, From: v.from.Format(time.RFC3339), To: v.to.Format(time.RFC3339),
+			StepSeconds: int(v.step.Seconds()), Apps: []snapshot.TrafficRow{}, Series: map[string][][2]*float64{}}
+		for _, app := range apps {
+			a, pts := sumOf(app, v.from, v.to, v.step)
+			if a.N >= threshold {
+				win.Apps = append(win.Apps, row(app, a, v.span, threshold, v.to.Format(time.RFC3339)))
+				win.Series[app] = pts
 			}
 		}
-		// Listed apps reach the threshold; the rest join other.
-		other := &Agg{}
-		otherSteps := map[int64]*Agg{}
-		var listed []string
-		for _, app := range append(append([]string{}, apps...), Other) {
-			a := totals[app]
-			if a == nil {
-				continue
-			}
-			if app != Other && a.N >= threshold {
-				listed = append(listed, app)
-				continue
-			}
-			other.add(a)
-			for s, x := range steps[app] {
-				if otherSteps[s] == nil {
-					otherSteps[s] = &Agg{}
-				}
-				otherSteps[s].add(x)
-			}
+		o, opts := sumOf(Other, v.from, v.to, v.step)
+		win.Other = row(Other, o, v.span, threshold, v.to.Format(time.RFC3339))
+		if o.N >= threshold {
+			win.Series[Other] = opts
 		}
-		total := &Agg{}
-		totalSteps := map[int64]*Agg{}
-		include := func(a *Agg, ss map[int64]*Agg) {
-			total.add(a)
-			for s, x := range ss {
-				if totalSteps[s] == nil {
-					totalSteps[s] = &Agg{}
-				}
-				totalSteps[s].add(x)
-			}
-		}
-		for _, app := range listed {
-			win.Apps = append(win.Apps, row(app, totals[app], w.Span, threshold, measuredAt))
-			include(totals[app], steps[app])
-		}
-		// Other joins the total only when it is published itself, so the
-		// total never gives back what the threshold hides.
-		if other.N >= threshold {
-			include(other, otherSteps)
-		}
-		win.Other = row(Other, other, w.Span, threshold, measuredAt)
-		win.Total = row("total", total, w.Span, threshold, measuredAt)
-		series := func(ss map[int64]*Agg) [][2]*float64 {
-			var pts [][2]*float64
-			for t := from; t.Before(asOf); t = t.Add(w.Step) {
-				ts := float64(t.Unix())
-				var v *float64
-				if a := ss[t.Unix()]; a != nil && a.N >= threshold {
-					n := float64(a.N)
-					v = &n
-				}
-				pts = append(pts, [2]*float64{&ts, v})
-			}
-			return pts
-		}
-		for _, app := range listed {
-			win.Series[app] = series(steps[app])
-		}
-		if other.N >= threshold {
-			win.Series[Other] = series(otherSteps)
-		}
-		win.Series["total"] = series(totalSteps)
+		t, tpts := sumOf("total", v.from, v.to, v.step)
+		win.Total = row("total", t, v.span, threshold, v.to.Format(time.RFC3339))
+		win.Series["total"] = tpts
 		tr.Windows = append(tr.Windows, win)
-		if w.Name == "1h" {
+		if v.name == "1h" {
 			summary = [3]snapshot.Metric{win.Total.RatePerMinute, win.Total.P95, win.Total.ErrorShare}
 			if win.Total.Requests.Value != nil {
-				summary[0] = snapshot.Measure(math.Round(*win.Total.Requests.Value/w.Span.Seconds()*10000)/10000, "requests per second", "proxy access log", measuredAt)
-				summary[0].WindowSeconds = int(w.Span.Seconds())
+				summary[0] = snapshot.Measure(math.Round(*win.Total.Requests.Value/3600*10000)/10000, "requests per second", "proxy access log", measuredAt)
+				summary[0].WindowSeconds = 3600
 			} else {
 				summary[0] = gap(snapshot.NotPublished, "requests per second", win.Total.Requests.Reason)
 			}

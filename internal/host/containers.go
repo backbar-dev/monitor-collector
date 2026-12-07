@@ -29,8 +29,10 @@ type Container struct {
 	OOMKills    uint64
 	// Image is the container's image ID (sha256:<hex>), as Docker records it.
 	Image string
-	// StartedAt is when the container last started, as Docker records it.
-	StartedAt string
+	// StartedAt is when the container last started, and FinishedAt when it
+	// last stopped, as Docker records them.
+	StartedAt  string
+	FinishedAt string
 	// Revision is the image's org.opencontainers.image.revision label, and
 	// Declaration its org.vps-app-kit.declaration label, both unchecked.
 	Revision            string
@@ -73,8 +75,9 @@ var idRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 type dockerMeta struct {
 	Image string `json:"Image"`
 	State struct {
-		Running   bool   `json:"Running"`
-		StartedAt string `json:"StartedAt"`
+		Running    bool   `json:"Running"`
+		StartedAt  string `json:"StartedAt"`
+		FinishedAt string `json:"FinishedAt"`
 	} `json:"State"`
 	RestartCount int `json:"RestartCount"`
 	Config       struct {
@@ -111,14 +114,15 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 			continue
 		}
 		c := Container{
-			ID:        id,
-			Project:   m.Config.Labels["com.docker.compose.project"],
-			Service:   m.Config.Labels["com.docker.compose.service"],
-			Running:   m.State.Running,
-			Restarts:  m.RestartCount,
-			Image:     m.Image,
-			StartedAt: m.State.StartedAt,
-			Revision:  m.Config.Labels[RevisionLabel],
+			ID:         id,
+			Project:    m.Config.Labels["com.docker.compose.project"],
+			Service:    m.Config.Labels["com.docker.compose.service"],
+			Running:    m.State.Running,
+			Restarts:   m.RestartCount,
+			Image:      m.Image,
+			StartedAt:  m.State.StartedAt,
+			FinishedAt: m.State.FinishedAt,
+			Revision:   m.Config.Labels[RevisionLabel],
 		}
 		if d := m.Config.Labels[DeclarationLabel]; len(d) <= MaxDeclarationBytes {
 			c.Declaration = d

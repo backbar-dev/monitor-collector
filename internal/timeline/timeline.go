@@ -13,9 +13,12 @@ package timeline
 import (
 	"bufio"
 	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -112,6 +115,7 @@ type State struct {
 	Revisions map[string]string `json:"revisions"`
 	path      string
 	byID      map[string]int
+	hmacKey   []byte
 }
 
 // Load reads the state from stateDir, or starts an empty one.
@@ -235,17 +239,17 @@ func itoa(n int64) string {
 }
 
 // Interventions records each line of the ledger by its time and kind only.
-// It returns false when the ledger could not be read.
-func (st *State) Interventions(path string, now time.Time) bool {
-	data, err := bounded.ReadFile(path, MaxLedgerBytes)
+// It returns whether the ledger was read, and whether older entries were
+// left unread because the ledger is longer than MaxLedgerBytes, in which
+// case only its last MaxLedgerBytes are read, from the first whole line.
+func (st *State) Interventions(path string, now time.Time) (ok, truncated bool) {
+	data, truncated, err := tail(path, MaxLedgerBytes)
 	if err != nil {
-		return false
+		return false, false
 	}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 64<<10), MaxLedgerBytes)
-	n := 0
 	for sc.Scan() {
-		n++
 		line := sc.Bytes()
 		if len(line) == 0 || len(line) > MaxLedgerLine {
 			continue
@@ -261,12 +265,78 @@ func (st *State) Interventions(path string, now time.Time) bool {
 		if err != nil {
 			continue
 		}
-		// The ID is the line's place in the ledger with its time and kind,
-		// which are published anyway; nothing about the person is hashed.
-		st.add(Stored{ID: eventID("intervention", itoa(int64(n)), l.Time, l.Kind), At: at, Kind: "intervention",
+		// The ID is a keyed hash of the line itself, so rotating or cutting
+		// the ledger never lists an intervention twice, and the ID cannot be
+		// worked back to the person the line names.
+		st.add(Stored{ID: st.lineID(l.Time, l.Kind, line), At: at, Kind: "intervention",
 			Detail: l.Kind, Outcome: Recorded, EvKind: "interventions ledger"}, now)
 	}
-	return true
+	return true, truncated
+}
+
+// lineID is "e-" and 16 hex of HMAC-SHA256, under the state's own key, of
+// an intervention's time, kind and raw line.
+func (st *State) lineID(at, kind string, line []byte) string {
+	m := hmac.New(sha256.New, st.key())
+	m.Write([]byte(at))
+	m.Write([]byte{0x1f})
+	m.Write([]byte(kind))
+	m.Write([]byte{0x1f})
+	m.Write(line)
+	return "e-" + hex.EncodeToString(m.Sum(nil)[:8])
+}
+
+// key is the per-host key for intervention IDs, made once and kept in the
+// private state folder (0600).
+func (st *State) key() []byte {
+	if st.hmacKey != nil {
+		return st.hmacKey
+	}
+	p := filepath.Join(filepath.Dir(st.path), "timeline.key")
+	if k, err := bounded.ReadFile(p, 64); err == nil && len(k) == 32 {
+		st.hmacKey = k
+		return k
+	}
+	k := make([]byte, 32)
+	if _, err := rand.Read(k); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(p, k, 0o600); err == nil {
+		st.hmacKey = k
+	}
+	return k
+}
+
+// tail reads a regular file whole when it is at most limit bytes, or else
+// its last limit bytes from the first whole line, and says which.
+func tail(path string, limit int64) ([]byte, bool, error) {
+	f, err := bounded.Open(path, 1<<40)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	if info.Size() <= limit {
+		data, err := io.ReadAll(io.LimitReader(f, limit))
+		return data, false, err
+	}
+	if _, err := f.Seek(info.Size()-limit, io.SeekStart); err != nil {
+		return nil, false, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit))
+	if err != nil {
+		return nil, false, err
+	}
+	// The first line was cut; drop it.
+	if i := bytes.IndexByte(data, '\n'); i >= 0 {
+		data = data[i+1:]
+	} else {
+		data = nil
+	}
+	return data, true, nil
 }
 
 // AppVersions records an app update when an app's revision differs from
