@@ -24,7 +24,7 @@ func TestExternalAvailabilityRecordIsPublished(t *testing.T) {
 
 	ext := t.TempDir()
 	rec := map[string]any{
-		"schema": "backbar.evidence/1", "id": "availability.2026-12-07", "subject": "The club's public pages, checked from outside.",
+		"schema": "backbar.evidence/1", "id": "external.availability.2026-12-07", "subject": "The club's public pages, checked from outside.",
 		"topic":       "availability",
 		"source":      map[string]any{"kind": "external", "name": "an independent availability checker", "version": nil},
 		"observed_at": fixedNow.Add(-5 * 60e9).UTC().Format("2006-01-02T15:04:05Z"),
@@ -44,12 +44,31 @@ func TestExternalAvailabilityRecordIsPublished(t *testing.T) {
 	readJSON(t, filepath.Join(out, "records", "index.json"), &idx)
 	found := false
 	for _, r := range idx.Records {
-		found = found || (r.ID == "availability.2026-12-07" && r.Topic == "availability")
+		found = found || (r.ID == "external.availability.2026-12-07" && r.Topic == "availability")
 	}
 	if !found || idx.Refused != 4 {
 		t.Fatalf("external record: %+v", idx)
 	}
-	if _, err := os.Stat(filepath.Join(out, "records", "availability.2026-12-07.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(out, "records", "external.availability.2026-12-07.json")); err != nil {
 		t.Error("the availability record was not published")
+	}
+}
+
+// An external folder that exists but cannot be read is counted as refused,
+// so the availability record's absence is never silent.
+func TestUnreadableExternalFolderIsCounted(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any folder")
+	}
+	cfg := fixtureConfig(t)
+	ext := t.TempDir()
+	os.Chmod(ext, 0)
+	defer os.Chmod(ext, 0o755)
+	cfg.Sources.ExternalRecordsDir = ext
+	out := run(t, cfg, fixedNow)
+	var idx snapshot.Records
+	readJSON(t, filepath.Join(out, "records", "index.json"), &idx)
+	if idx.Refused != 1 {
+		t.Fatalf("unreadable external folder: %+v", idx)
 	}
 }

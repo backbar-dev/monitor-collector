@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 )
 
 // ErrTooLarge is returned for a file over its limit.
@@ -32,7 +33,10 @@ func ReadFile(path string, limit int64) ([]byte, error) {
 
 // Open opens a regular file no larger than limit.
 func Open(path string, limit int64) (*os.File, error) {
-	f, err := os.Open(path)
+	// No following a link, and no waiting on a named pipe swapped in after
+	// the caller looked at the entry: the regular-file check below refuses
+	// what is opened.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}

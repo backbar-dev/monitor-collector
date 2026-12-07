@@ -145,13 +145,13 @@ Two files with one ID are both refused. The formats are defined in the
 examples repository's `evidence/` folder.
 
 `external_records_dir`, when set, is a second folder that holds one file,
-`availability.json`, written by Machine's availability-fetch role from an
+`availability.json`, with an ID starting `external.` (a prefix no operator record may use), written by Machine's availability-fetch role from an
 independent availability checker's history. The collector reads only that
 file there, and accepts it only as an evidence record with the topic
-`availability` and a source of kind `external`; any other file in that
+`availability`, a source of kind `external`, no category and no `supersedes`; any other file in that
 folder is refused, so the folder can never carry a security claim or a
 cost. A missing folder means the fetcher has not run, which is no records,
-not an error. An ID present in both folders is refused in both. The
+not an error. An external record whose ID an operator record already has is refused, and the operator record stays. A folder that exists but cannot be read is counted as refused. The
 collector itself still has no network access: the fetching is done by a
 separate, sandboxed job.
 

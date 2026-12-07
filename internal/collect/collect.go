@@ -426,7 +426,10 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			// run. That is no records, not a failure of the operator's.
 			ext, extRefused, extErr := sources.ReadExternalRecords(src.ExternalRecordsDir, now)
 			if extErr != nil && !errors.Is(extErr, fs.ErrNotExist) {
+				// An external folder that exists but cannot be read is
+				// counted, so the record's absence is never silent.
 				fmt.Fprintf(os.Stderr, "monitor-collector: external records: %v\n", extErr)
+				extRefused++
 			}
 			var dup int
 			list, dup = sources.MergeRecords(list, ext)

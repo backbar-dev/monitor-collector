@@ -3,12 +3,13 @@ package sources
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
 func availabilityRecord() map[string]any {
 	return map[string]any{
-		"schema": "backbar.evidence/1", "id": "availability.2026-12-07", "subject": "The club's public pages, checked from outside.",
+		"schema": "backbar.evidence/1", "id": "external.availability.2026-12-07", "subject": "The club's public pages, checked from outside.",
 		"topic":       "availability",
 		"source":      map[string]any{"kind": "external", "name": "an independent availability checker", "version": nil},
 		"observed_at": "2026-12-07T11:55:00Z",
@@ -96,12 +97,48 @@ func TestExternalFolderAcceptsOnlyTheAvailabilityRecord(t *testing.T) {
 	}
 }
 
-func TestMergeRefusesAnIDInBothFolders(t *testing.T) {
-	a := Record{ID: "availability.2026-12-07"}
-	b := Record{ID: "availability.2026-12-07"}
+func TestMergeKeepsTheOperatorRecord(t *testing.T) {
+	a := Record{ID: "external.availability.2026-12-07", Subject: "operator"}
+	b := Record{ID: "external.availability.2026-12-07", Subject: "external"}
 	c := Record{ID: "drill-1"}
 	out, refused := MergeRecords([]Record{a, c}, []Record{b})
-	if len(out) != 1 || out[0].ID != "drill-1" || refused != 2 {
+	if len(out) != 2 || refused != 1 || out[1].Subject != "operator" {
 		t.Fatalf("merge: %+v, %d refused", out, refused)
+	}
+}
+
+func TestExternalPrefixBelongsToTheExternalFolder(t *testing.T) {
+	// An operator record may not use the external prefix.
+	op := t.TempDir()
+	r := availabilityRecord()
+	r["source"] = map[string]any{"kind": "host", "name": "x", "version": nil}
+	writeRec(t, op, "a.json", r)
+	if got, refused, _ := ReadRecords(op, recNow); len(got) != 0 || refused != 1 {
+		t.Errorf("operator record with the external prefix: %d records, %d refused", len(got), refused)
+	}
+	// An external record must use it, and may carry no category or supersedes.
+	for name, mut := range map[string]func(m map[string]any){
+		"no prefix":  func(m map[string]any) { m["id"] = "availability.2026-12-07" },
+		"category":   func(m map[string]any) { m["category"] = "host-hardening" },
+		"supersedes": func(m map[string]any) { m["supersedes"] = "host-scan.2026-12-06" },
+	} {
+		d := t.TempDir()
+		r := availabilityRecord()
+		mut(r)
+		writeRec(t, d, "availability.json", r)
+		if got, refused, _ := ReadExternalRecords(d, recNow); len(got) != 0 || refused != 1 {
+			t.Errorf("%s: %d records, %d refused", name, len(got), refused)
+		}
+	}
+}
+
+// A named pipe at availability.json is refused without hanging.
+func TestExternalFIFORefused(t *testing.T) {
+	d := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(d, "availability.json"), 0o644); err != nil {
+		t.Skip("no mkfifo")
+	}
+	if got, refused, _ := ReadExternalRecords(d, recNow); len(got) != 0 || refused != 1 {
+		t.Errorf("fifo: %d records, %d refused", len(got), refused)
 	}
 }
