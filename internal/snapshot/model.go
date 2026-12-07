@@ -499,3 +499,41 @@ type Timeline struct {
 	Sources     []TimelineSource `json:"sources"`
 	Events      []Event          `json:"events"`
 }
+
+// TrafficRow is one app's (or other's, or the total's) requests in a window.
+type TrafficRow struct {
+	Name             string `json:"name"`
+	Requests         Metric `json:"requests"`
+	RatePerMinute    Metric `json:"rate_per_minute"`
+	ErrorShare       Metric `json:"error_share"`
+	ClientErrorShare Metric `json:"client_error_share"`
+	P50              Metric `json:"p50_ms"`
+	P95              Metric `json:"p95_ms"`
+	P99              Metric `json:"p99_ms"`
+}
+
+// TrafficWindow is one view of the traffic.
+type TrafficWindow struct {
+	Name        string                   `json:"name"`
+	From        string                   `json:"from"`
+	To          string                   `json:"to"`
+	StepSeconds int                      `json:"step_seconds"`
+	Apps        []TrafficRow             `json:"apps"`
+	Other       TrafficRow               `json:"other"`
+	Total       TrafficRow               `json:"total"`
+	Series      map[string][][2]*float64 `json:"series"`
+}
+
+// Traffic is traffic.json.
+type Traffic struct {
+	Schema             string          `json:"schema"`
+	Kind               string          `json:"kind"`
+	GeneratedAt        string          `json:"generated_at"`
+	Status             string          `json:"status"`
+	Reason             string          `json:"reason,omitempty"`
+	Source             string          `json:"source"`
+	Traffic            string          `json:"traffic"`
+	LowVolumeThreshold int             `json:"low_volume_threshold"`
+	SkippedLines       int             `json:"skipped_lines"`
+	Windows            []TrafficWindow `json:"windows"`
+}

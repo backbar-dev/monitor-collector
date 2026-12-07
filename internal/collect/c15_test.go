@@ -44,7 +44,7 @@ func TestAppDeclarationLimitsAndVersion(t *testing.T) {
 		t.Errorf("flags = %+v", l)
 	}
 	d := m.Declaration
-	if d.Status != "declared" || d.DataClass != "none" || len(d.Outbound) != 1 || d.Outbound[0] != "api.example.org" ||
+	if d.Status != "declared" || d.DataClass != "none" || len(d.Outbound) != 1 || d.Outbound[0] != "api.outside-service.test" ||
 		!*d.SMTP || *d.Roles != 1 || *d.MemberGroups != 1 || *d.PublicPaths != 2 || *d.Webhooks != 0 {
 		t.Errorf("declaration = %+v", d)
 	}
@@ -75,7 +75,7 @@ func TestAppDeclarationLimitsAndVersion(t *testing.T) {
 	}
 
 	raw, _ := os.ReadFile(filepath.Join(out, "services.json"))
-	for _, f := range append(forbidden, "club-staff", "smtp.example.org", "landing page", "/healthz", "HostIp", "Binds") {
+	for _, f := range append(forbidden, "club-staff", "smtp.mail-relay.test", "landing page", "/healthz", "HostIp", "Binds") {
 		if strings.Contains(string(raw), f) {
 			t.Errorf("services.json contains %q", f)
 		}
@@ -145,11 +145,13 @@ func TestRecordsPublishedAndRefused(t *testing.T) {
 	}
 }
 
-func TestNoRecordsFolderMeansNoRecordsFiles(t *testing.T) {
+func TestNoRecordsFolderSaysNotConfigured(t *testing.T) {
 	cfg := fixtureConfig(t)
 	out := run(t, cfg, fixedNow)
-	if _, err := os.Stat(filepath.Join(out, "records")); err == nil {
-		t.Error("records/ published without a records folder")
+	var idx snapshot.Records
+	readJSON(t, filepath.Join(out, "records", "index.json"), &idx)
+	if idx.Status != "not configured" || len(idx.Records) != 0 {
+		t.Errorf("index = %+v", idx)
 	}
 }
 

@@ -95,9 +95,9 @@ func appLimits(c host.Container, stamp string) snapshot.Limits {
 }
 
 // startedAt is the container's last start, in UTC to the second, or nil.
-func startedAt(c host.Container) *string {
+func startedAt(c host.Container, now time.Time) *string {
 	t, err := time.Parse(time.RFC3339Nano, c.StartedAt)
-	if err != nil || t.Year() < 2000 {
+	if err != nil || t.Year() < 2000 || t.After(now.Add(5*time.Minute)) {
 		return nil
 	}
 	return snapshot.S(t.UTC().Format(time.RFC3339))
@@ -142,6 +142,8 @@ func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *s
 	app.Limits = appLimits(c, stamp)
 	app.Declaration = sources.ParseDeclaration(c.Declaration, c.DeclarationTooLarge, a.Name)
 	if c.Running {
-		app.StartedAt = startedAt(c)
+		if now, err := time.Parse(time.RFC3339, stamp); err == nil {
+			app.StartedAt = startedAt(c, now)
+		}
 	}
 }

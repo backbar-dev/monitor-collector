@@ -22,6 +22,7 @@ import (
 	"github.com/backbar-dev/monitor-collector/internal/sources"
 	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
 	"github.com/backbar-dev/monitor-collector/internal/timeline"
+	"github.com/backbar-dev/monitor-collector/internal/traffic"
 )
 
 // Version is the collector's version, published in every snapshot.
@@ -206,11 +207,46 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		series["containers_running"] = float64(running)
 	}
 
-	// Traffic is not sampled yet; the pages say so rather than show a number.
-	notYet := "Request aggregates from the proxy's log are not collected yet."
-	sum.RequestRate = snapshot.Gap(snapshot.NotMeasured, "requests per second", "proxy access log", notYet)
-	sum.LatencyP95 = snapshot.Gap(snapshot.NotMeasured, "ms", "proxy access log", notYet)
-	sum.ErrorShare = snapshot.Gap(snapshot.NotMeasured, "share", "proxy access log", notYet)
+	// Traffic from the proxy's log, per app, with the low-volume rule.
+	threshold := cfg.Traffic.LowVolumeThreshold
+	if threshold == 0 {
+		threshold = traffic.DefaultThreshold
+	}
+	if threshold < traffic.MinThreshold {
+		threshold = traffic.MinThreshold
+	}
+	ts := traffic.Load(cfg.StateDir)
+	readOK := false
+	if src.CaddyAccessLog != "" {
+		hosts := map[string]string{}
+		for _, a := range cfg.Apps {
+			for _, h := range a.Hosts {
+				hosts[strings.ToLower(h)] = a.Name
+			}
+		}
+		if err := ts.Read(src.CaddyAccessLog, hosts, now); err == nil {
+			readOK = true
+		} else if !errors.Is(err, fs.ErrNotExist) || ts.LastRead != 0 {
+			fmt.Fprintf(os.Stderr, "monitor-collector: proxy log: %v\n", err)
+		}
+	}
+	names := make([]string, len(cfg.Apps))
+	for i, a := range cfg.Apps {
+		names[i] = a.Name
+	}
+	trafficDoc, trafficSum := ts.Publish(names, threshold, src.CaddyAccessLog != "", readOK, now)
+	if src.CaddyAccessLog != "" && !readOK && ts.LastRead == 0 {
+		if _, err := os.Stat(src.CaddyAccessLog); errors.Is(err, fs.ErrNotExist) {
+			trafficDoc.Status, trafficDoc.Reason = snapshot.NotMeasured, "The proxy's log does not exist yet."
+			for i := range trafficSum {
+				trafficSum[i].Status, trafficSum[i].Reason = snapshot.NotMeasured, trafficDoc.Reason
+			}
+		}
+	}
+	sum.RequestRate, sum.LatencyP95, sum.ErrorShare = trafficSum[0], trafficSum[1], trafficSum[2]
+	if err := ts.Save(); err != nil {
+		return "", err
+	}
 
 	// Backups.
 	sum.BackupsStatus = snapshot.NotPublished
@@ -456,7 +492,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 	for _, f := range []struct {
 		name string
 		v    any
-	}{{"timeline.json", tlDoc}, {"summary.json", sum}, {"history.json", hist}, {"services.json", services}, {"deployments.json", deps}, {"assurance/index.json", index}} {
+	}{{"timeline.json", tlDoc}, {"traffic.json", trafficDoc}, {"summary.json", sum}, {"history.json", hist}, {"services.json", services}, {"deployments.json", deps}, {"assurance/index.json", index}} {
 		if err := b.Add(f.name, f.v); err != nil {
 			return "", err
 		}
