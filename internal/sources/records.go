@@ -547,3 +547,86 @@ func (r Record) MarshalJSON() ([]byte, error) {
 		r.Outcome, r.Reason, r.Expected, r.Method, r.Counts, r.Freshness, r.Evidence, r.Excerpt,
 		r.Reconstructed, r.Supersedes, r.Corrections, r.Topic, r.Category, r.Measures})
 }
+
+// ExternalRecordName is the one file read from the external records folder.
+const ExternalRecordName = "availability.json"
+
+// ReadExternalRecords reads the external records folder, which holds only
+// the availability record that a separate, network-reaching job writes. It
+// reads availability.json alone, and accepts it only as an evidence record
+// with the topic availability and a source of kind external, so that folder
+// can never carry a security claim, a cost or anything else. Every other
+// entry is counted as refused.
+func ReadExternalRecords(dir string, now time.Time) ([]Record, int, error) {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !info.IsDir() {
+		return nil, 0, errors.New("external records: not a folder")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, 0, err
+	}
+	refused := 0
+	var out []Record
+	for i, e := range entries {
+		if i >= MaxRecordFiles {
+			refused += len(entries) - MaxRecordFiles
+			break
+		}
+		name := e.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		if name != ExternalRecordName || !e.Type().IsRegular() {
+			refused++
+			continue
+		}
+		if info, err := e.Info(); err != nil || linkCount(info) != 1 {
+			refused++
+			continue
+		}
+		data, err := bounded.ReadFile(filepath.Join(dir, name), MaxRecordBytes)
+		if err != nil {
+			refused++
+			continue
+		}
+		r, err := parseRecord(data, now)
+		if err != nil || r.Schema != EvidenceSchema || r.Topic != "availability" ||
+			r.Source == nil || r.Source.Kind != "external" {
+			refused++
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, refused, nil
+}
+
+// MergeRecords joins the operator's records and the external ones. An ID
+// present in both names two observations, so both are refused.
+func MergeRecords(a, b []Record) ([]Record, int) {
+	count := map[string]int{}
+	for _, r := range a {
+		count[r.ID]++
+	}
+	for _, r := range b {
+		count[r.ID]++
+	}
+	refused := 0
+	var out []Record
+	for _, r := range append(append([]Record{}, a...), b...) {
+		if count[r.ID] > 1 {
+			refused++
+			continue
+		}
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	if len(out) > MaxRecords {
+		refused += len(out) - MaxRecords
+		out = out[:MaxRecords]
+	}
+	return out, refused
+}
