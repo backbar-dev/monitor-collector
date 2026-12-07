@@ -166,5 +166,48 @@ func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *s
 	default:
 		app.Declaration = sources.ParseDeclaration(c.Declaration, c.DeclarationTooLarge, a.Name)
 		app.StartedAt = startedAt(c, now)
+		app.IdentityCheck = identityCheck(c, now)
 	}
+}
+
+// MaxHealthOutput bounds the healthcheck output read for the identity mode,
+// and IdentityFreshFor is how old the newest healthcheck may be.
+const (
+	MaxHealthOutput  = 4 << 10
+	IdentityFreshFor = 15 * time.Minute
+)
+
+var identityLineRe = regexp.MustCompile(`^gateway-assertion=(off|warn|enforce)$`)
+
+// identityCheck is the signed-identity mode the main container's newest
+// healthcheck run printed, on a line of its own (Circuit's contract), or
+// nil. Nothing else from the output is kept.
+func identityCheck(c host.Container, now time.Time) *snapshot.IdentityCheck {
+	if !c.Running || c.HealthOutput == "" || len(c.HealthOutput) > MaxHealthOutput {
+		return nil
+	}
+	at := dockerTime(c.HealthEnd, now)
+	if at == nil {
+		return nil
+	}
+	// A report older than a few healthcheck intervals no longer describes
+	// the running app: the healthcheck may have stopped.
+	if t, err := time.Parse(time.RFC3339, *at); err != nil || now.Sub(t) > IdentityFreshFor {
+		return nil
+	}
+	mode := ""
+	for _, line := range strings.Split(c.HealthOutput, "\n") {
+		m := identityLineRe.FindStringSubmatch(strings.TrimSuffix(line, "\r"))
+		if m == nil {
+			continue
+		}
+		if mode != "" {
+			return nil // more than one line: no answer
+		}
+		mode = m[1]
+	}
+	if mode == "" {
+		return nil
+	}
+	return &snapshot.IdentityCheck{Mode: mode, ReportedAt: *at}
 }

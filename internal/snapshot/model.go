@@ -167,6 +167,10 @@ type App struct {
 	OOMKills          Metric `json:"oom_kills"`
 	// StartedAt is when the app's primary container last started, or nil.
 	StartedAt *string `json:"started_at"`
+	// IdentityCheck is the mode the app's main container reports for
+	// checking the sign-in service's signed identity, or nil when it does
+	// not report one.
+	IdentityCheck *IdentityCheck `json:"identity_check"`
 	// LastSeen is when the main container stopped, when it is not running.
 	LastSeen    *string     `json:"last_seen"`
 	Version     Version     `json:"version"`
@@ -540,4 +544,11 @@ type Traffic struct {
 	LowVolumeThreshold int             `json:"low_volume_threshold"`
 	SkippedLines       int             `json:"skipped_lines"`
 	Windows            []TrafficWindow `json:"windows"`
+}
+
+// IdentityCheck is an app's signed-identity mode (GATEWAY_ASSERTION), as its
+// newest healthcheck run reported it.
+type IdentityCheck struct {
+	Mode       string `json:"mode"`
+	ReportedAt string `json:"reported_at"`
 }
