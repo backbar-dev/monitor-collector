@@ -168,6 +168,34 @@ func TestCostBasisNeedsItsSource(t *testing.T) {
 	}
 }
 
+func TestNoCostAndAmortised(t *testing.T) {
+	mk := func(line, basis, kind string, amount float64) map[string]any {
+		return map[string]any{
+			"schema": "backbar.cost/1", "id": "cost-n", "period": "2026-12", "line": line, "ledger": "ordinary",
+			"subject": "A line.", "status": "recorded", "amount": amount, "currency": "USD", "basis": basis,
+			"observed_at": "2026-12-05T00:00:00Z", "source": map[string]any{"kind": kind, "name": "a source"},
+			"method": "read", "evidence": []any{map[string]any{"label": "Page", "withheld": "an account page"}},
+			"freshness": map[string]any{"historical": true},
+		}
+	}
+	for _, ok := range []map[string]any{
+		mk("backbar", "no cost", "licence", 0), mk("monitoring", "no cost", "none", 0),
+		mk("vps", "amortised", "provider-billing", 1.41), mk("domain", "amortised", "registrar", 2.02),
+	} {
+		if _, err := parseRecord(encode(t, ok), recNow); err != nil {
+			t.Errorf("%v/%v/%v refused: %v", ok["line"], ok["basis"], ok["source"], err)
+		}
+	}
+	for _, bad := range []map[string]any{
+		mk("vps", "no cost", "none", 0), mk("monitoring", "no cost", "licence", 0),
+		mk("backbar", "no cost", "none", 0), mk("monitoring", "no cost", "none", 1),
+	} {
+		if _, err := parseRecord(encode(t, bad), recNow); err == nil {
+			t.Errorf("%v/%v/%v accepted", bad["line"], bad["basis"], bad["source"])
+		}
+	}
+}
+
 func TestReadRecordsFolder(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name string, v any) {

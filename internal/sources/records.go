@@ -51,8 +51,8 @@ var basisSources = map[string][]string{
 	"billing":    {"provider-billing", "ledger"},
 	"list-price": {"price-list"},
 	"usage":      {"usage", "provider-billing"},
-	"amortised":  {"invoice", "registrar"},
-	"no cost":    {"licence"},
+	"amortised":  {"invoice", "registrar", "provider-billing"},
+	"no cost":    {"licence", "none"},
 }
 
 func oneOf(v string, set ...string) bool {
@@ -484,8 +484,11 @@ func checkCost(r *Record, keys map[string]json.RawMessage, now time.Time) string
 			r.Basis == "not recorded" || r.ObservedAt == nil {
 			return "a recorded line needs an amount, a currency, a basis and a time"
 		}
-		if r.Basis == "no cost" && (*r.Amount != 0 || r.Line != "backbar") {
-			return "only Backbar has no cost"
+		// No cost: Backbar under its licence, or monitoring on hardware
+		// already owned (source none), and nothing else.
+		if r.Basis == "no cost" && (*r.Amount != 0 ||
+			!((r.Line == "backbar" && r.Source.Kind == "licence") || (r.Line == "monitoring" && r.Source.Kind == "none"))) {
+			return "no cost is only for Backbar or monitoring on hardware already owned"
 		}
 		// A recorded basis fixes its source kind, so no figure can claim
 		// to be an invoice, a bill or a price unless its source is one.
