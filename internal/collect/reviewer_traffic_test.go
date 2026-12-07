@@ -232,7 +232,7 @@ func TestReviewerTrafficOnlyCompleteBuckets(t *testing.T) {
 		}
 	}
 	// Once the bucket is complete the same lines are counted, once.
-	out = rvRun(t, cfg, fixedNow.Add(5*time.Minute+10*time.Second))
+	rvRun(t, cfg, fixedNow.Add(5*time.Minute+10*time.Second))
 	out = rvRun(t, cfg, fixedNow.Add(5*time.Minute+40*time.Second))
 	if got := rvRequests(rvRows(rvWindow(t, rvDoc(t, out, "traffic.json"), "1h"))["monitor"]); got != 20 {
 		t.Errorf("monitor requests after the bucket completed = %v, want 20", got)
@@ -391,7 +391,7 @@ func TestReviewerTrafficPerRunLimit(t *testing.T) {
 	if first >= float64(n) || first > float64((16<<20)/len(line)) {
 		t.Errorf("the first run counted %v of %d lines; it may read at most 16 MiB", first, n)
 	}
-	out = rvRun(t, cfg, fixedNow.Add(30*time.Second))
+	rvRun(t, cfg, fixedNow.Add(30*time.Second))
 	out = rvRun(t, cfg, fixedNow.Add(60*time.Second))
 	if got := rvRequests(rvRows(rvWindow(t, rvDoc(t, out, "traffic.json"), "1h"))["monitor"]); got != float64(n) {
 		t.Errorf("after three runs monitor requests = %v, want %d", got, n)

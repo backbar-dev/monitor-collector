@@ -51,6 +51,9 @@ func ParseDeclaration(raw string, tooLarge bool, app string) snapshot.Declaratio
 		return snapshot.Declaration{Status: snapshot.NotDeclared,
 			Reason: "The app's image carries no declaration."}
 	}
+	if duplicateKeys([]byte(raw)) {
+		return refused
+	}
 	dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
 	var d declaration
 	if err := dec.Decode(&d); err != nil || dec.More() {
@@ -71,5 +74,58 @@ func ParseDeclaration(raw string, tooLarge bool, app string) snapshot.Declaratio
 		SMTP: snapshot.B(d.SMTP != ""), Roles: snapshot.I(len(d.Roles) + len(d.CardRoles)),
 		MemberGroups: snapshot.I(len(d.Members)), PublicPaths: snapshot.I(len(d.Public)),
 		Webhooks: snapshot.I(len(d.Webhooks)),
+	}
+}
+
+// duplicateKeys reports whether any JSON object in data repeats a key.
+// Readers differ on which copy of a repeated key they keep, so a label with
+// one is refused rather than published as what one reader took it to mean.
+func duplicateKeys(data []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	type frame struct {
+		obj  bool
+		keys map[string]bool
+		key  bool // the next token in an object is a key
+	}
+	var stack []*frame
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		var top *frame
+		if len(stack) > 0 {
+			top = stack[len(stack)-1]
+		}
+		switch t := tok.(type) {
+		case json.Delim:
+			switch t {
+			case '{':
+				if top != nil && top.obj {
+					top.key = true
+				}
+				stack = append(stack, &frame{obj: true, keys: map[string]bool{}, key: true})
+			case '[':
+				if top != nil && top.obj {
+					top.key = true
+				}
+				stack = append(stack, &frame{})
+			default:
+				stack = stack[:len(stack)-1]
+			}
+			continue
+		case string:
+			if top != nil && top.obj && top.key {
+				if top.keys[t] {
+					return true
+				}
+				top.keys[t] = true
+				top.key = false
+				continue
+			}
+		}
+		if top != nil && top.obj {
+			top.key = true
+		}
 	}
 }

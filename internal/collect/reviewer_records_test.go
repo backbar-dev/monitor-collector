@@ -269,7 +269,7 @@ func TestReviewerRecordsMissingIsNotEmpty(t *testing.T) {
 			if idx["status"] != "unavailable" || len(rvList(idx["records"])) != 0 {
 				t.Errorf("records from an unreadable folder: %v", idx)
 			}
-			rvNoNeedles(t, out, "published", []string{"absent", "not-a-folder", "x.json"})
+			rvNoNeedles(t, out, "published", []string{"absent", "not-a-folder", "/x.json"})
 		})
 	}
 }

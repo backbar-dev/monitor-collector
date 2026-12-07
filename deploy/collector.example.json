@@ -7,9 +7,9 @@
  "keep_snapshots": 5,
  "compose_project": "deploy",
  "apps": [
-  {"name": "website", "title": "Website", "services": ["caddy", "orchestrator"]},
-  {"name": "monitor", "title": "Monitor", "services": ["monitor"]},
-  {"name": "gateway", "title": "Sign-in gateway", "services": ["auth"]}
+  {"name": "website", "title": "Website", "services": ["caddy", "orchestrator"], "hosts": ["example.org", "www.example.org"]},
+  {"name": "monitor", "title": "Monitor", "services": ["monitor"], "hosts": ["monitor.example.org"]},
+  {"name": "gateway", "title": "Sign-in gateway", "services": ["auth"], "hosts": ["auth.example.org"]}
  ],
  "disks": [{"label": "data volume", "path": "/"}],
  "backups": [{"service": "monitor", "limit_hours": 26}, {"service": "website", "limit_hours": 26}],
@@ -36,7 +36,11 @@
   "backup_stamps": "/var/lib/vps-backup/success",
   "passwd_file": "/etc/passwd",
   "machine_id": "/etc/machine-id",
-  "records_dir": "/opt/deploy/evidence/records"
+  "records_dir": "/opt/deploy/evidence/records",
+  "job_results": "/var/lib/vps-notify/job-results",
+  "interventions": "/var/lib/vps-notify/interventions.jsonl",
+  "caddy_access_log": "/var/lib/docker/volumes/deploy_caddy_logs/_data/access.log"
  },
- "publish": {"backup_age": true, "release_ids": true}
+ "publish": {"backup_age": true, "release_ids": true},
+ "traffic": {"low_volume_threshold": 10}
 }

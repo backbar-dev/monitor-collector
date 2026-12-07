@@ -43,16 +43,22 @@ import (
 func rvRun(t *testing.T, cfg *config.Config, now time.Time) string {
 	t.Helper()
 	out := run(t, cfg, now)
-	rvCheckSnapshot(t, out, now)
+	rvCheckSnapshot(t, out, now, cfg.Publish.ReleaseIDs)
 	return out
 }
+
+// rvReleasePrefixes are the fixture releases' 12-character prefixes, which
+// the owner allows in deployments.json and timeline.json once the operator
+// has chosen to publish release IDs, and nowhere else.
+var rvReleasePrefixes = map[string]bool{"1111111111": true, "2222222222": true, "3333333333": true}
+var rvReleaseFiles = map[string]bool{"deployments.json": true, "timeline.json": true}
 
 // rvCheckSnapshot checks that every file is in the manifest with its hash,
 // is JSON, holds nothing from the base fixtures' forbidden list, never
 // carries a value beside a status other than measured, never gives a gap
 // without a reason, and never dates anything more than five minutes after
 // the run.
-func rvCheckSnapshot(t *testing.T, out string, now time.Time) {
+func rvCheckSnapshot(t *testing.T, out string, now time.Time, releaseIDs bool) {
 	t.Helper()
 	var man snapshot.Manifest
 	readJSON(t, filepath.Join(out, "manifest.json"), &man)
@@ -79,6 +85,9 @@ func rvCheckSnapshot(t *testing.T, out string, now time.Time) {
 			return
 		}
 		for _, f := range forbidden {
+			if releaseIDs && rvReleasePrefixes[f] && rvReleaseFiles[rel] {
+				continue
+			}
 			if strings.Contains(string(data), f) {
 				t.Errorf("%s contains the forbidden fixture value %q", rel, f)
 			}

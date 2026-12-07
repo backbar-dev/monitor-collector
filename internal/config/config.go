@@ -121,6 +121,7 @@ var (
 	nameRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 	labelRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 ,()-]{0,59}$`)
 	suiteRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	hostRe  = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
 // TargetClasses are the only target classes a run may carry.
@@ -177,6 +178,14 @@ func (c *Config) validate() error {
 				return fmt.Errorf("config: app %s: service %q is not a plain name", a.Name, s)
 			}
 		}
+		if len(a.Hosts) > 10 {
+			return fmt.Errorf("config: app %s: more than 10 hosts", a.Name)
+		}
+		for _, h := range a.Hosts {
+			if !hostRe.MatchString(h) {
+				return fmt.Errorf("config: app %s: host %q is not a plain host name", a.Name, h)
+			}
+		}
 	}
 	for _, d := range c.Disks {
 		if !labelRe.MatchString(d.Label) || d.Path == "" {
@@ -192,6 +201,9 @@ func (c *Config) validate() error {
 		if !suiteRe.MatchString(x.Suite) || !TargetClasses[x.TargetClass] || x.Dir == "" {
 			return fmt.Errorf("config: xccdf source %q needs a suite, a dir and a known target_class", x.Suite)
 		}
+	}
+	if t := c.Traffic.LowVolumeThreshold; t != 0 && t < 5 {
+		return fmt.Errorf("config: traffic.low_volume_threshold must be 0 (the default, 10) or at least 5")
 	}
 	if c.Sources.LiveStateTargetClass == "" {
 		c.Sources.LiveStateTargetClass = c.TargetClass

@@ -27,9 +27,9 @@ connection.
 | Deploys | `/var/lib/vps-deploy/history` and the deploy journal, exported as JSON by the unit | `deployments.json` |
 | Backup freshness | `/var/lib/vps-backup/success/<service>` | `summary.json`, only when the operator publishes it |
 
-Traffic (request rate, latency and errors from Caddy's access log) is not
-collected yet. The snapshot says so, with the status `not measured`, rather
-than showing a number.
+| Scheduled jobs | the scaffold's job records, `/var/lib/vps-notify/job-results/<unit>.json`, for backups, backup checks, restore drills, host maintenance, security updates and the scans | `timeline.json` |
+| Interventions | the scaffold's interventions ledger, `/var/lib/vps-notify/interventions.jsonl` (Machine #330), when it exists | `timeline.json`, by time and kind only |
+| Requests | Caddy's JSON access log (`caddy_access_log`), read from where the last run stopped | `traffic.json` and the summary's request figures |
 
 ## What it publishes
 
@@ -49,12 +49,14 @@ each. The newest five snapshots are kept.
     deployments.json         deployment record
     assurance/index.json     assurance index: every suite, including those not yet checked
     assurance/<suite>/<run_id>.json   live assurance run
-    records/index.json       evidence records, when records_dir is set
+    timeline.json            operational timeline: deploys, scheduled jobs, interventions, app updates
+    traffic.json             live measurement: requests, errors and latency per app
+    records/index.json       evidence records (status "not configured" without records_dir)
     records/<id>.json        one backbar.evidence/1 or backbar.cost/1 record
 ```
 
-A Monitor that predates `records/` refuses a snapshot holding it, so update
-Monitor before setting `records_dir`.
+A Monitor that predates `records/`, `timeline.json` and `traffic.json`
+refuses a snapshot holding them, so update Monitor before this collector.
 
 Every file carries `"schema": "backbar.monitor.run/1"` and a `kind`, and holds
 one kind of evidence only. The manifest carries
@@ -126,6 +128,41 @@ record that fails is refused alone and counted in the index, never named.
 Two files with one ID are both refused. The formats are defined in the
 examples repository's `evidence/` folder.
 
+### The operational timeline
+
+Each run reads the deploy history, the allowlisted job records and the
+interventions ledger, and keeps each event once in the private state, so an
+event outlives the single record it came from. Only derived values are kept
+or published: the kind, the outcome, the time, an allowlisted app name, a
+release prefix when release identifiers are published, and a fixed sentence
+for a failure chosen by systemd's result. A job's own failure text and the
+ledger's person, detail and boot ID are never read into the state. A
+failure, roll-back or hold is kept for 400 days; other events for 30 days.
+Consecutive successes of one kind on one UTC day are merged into one event
+with a count; a failure is never merged. An app update is recorded when an
+app's image revision changes between runs. Without the ledger, the source
+reads "not recorded".
+
+### Requests
+
+Only four fields of each log line are decoded: `ts`, `request.host`,
+`status` and `duration`. The address, path, query, headers and user name are
+never kept or published. Each request is counted in its app's five-minute
+bucket (a host on no app's list counts as other), with client errors,
+server errors and a latency histogram whose edges are 1, 2, 5, 10, 20, 50,
+100, 200, 300, 500, 750, 1000, 2000, 5000 and 10000 ms; a quantile is the
+upper edge of its bucket. Seven days are kept. Only complete buckets are
+published, so the figures are at least one bucket late. In each window an
+app with fewer requests than the low-volume threshold (default 10, at least
+5) is counted with other, and no figure over fewer requests than the
+threshold is published, in a row or a series point. The total, and the
+summary's request rate, p95 and error share, include other only when other
+is itself published, so the total never gives back a hidden count. A line
+over 16 KiB, a line with an unparseable time, and lines older than seven
+days or ahead of the clock are skipped and counted. The cursor follows a
+renamed log, as Caddy rotates it; a log copied and truncated in place is
+detected only when it is shorter than the last offset.
+
 ## Bounds
 
 | Input | Limit |
@@ -138,7 +175,10 @@ examples repository's `evidence/` folder.
 | Containers | 300 |
 | A container's `hostconfig.json` | 256 KiB |
 | An app's declaration label | 64 KiB, 20 outside hosts |
-| Evidence records | 200 records, 64 KiB each |
+| Evidence records | 200 records, 64 KiB each, also once encoded |
+| A job record | 16 KiB |
+| The interventions ledger | 4 MiB, 4 KiB a line |
+| The proxy's log | 16 MiB read a run, 16 KiB a line |
 | One published file | 2 MiB |
 | One snapshot | 16 MiB, 400 files |
 
