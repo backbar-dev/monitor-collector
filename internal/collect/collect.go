@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -670,25 +671,45 @@ func guard(cfg *config.Config) snapshot.Guard {
 	return snapshot.Guard{Literals: lits}
 }
 
-// publishedTrafficEnd is the latest window end in the traffic.json of the
-// snapshot out_dir/current points at, if there is one.
+// snapshotNameRe is the shape of a snapshot folder's name.
+var snapshotNameRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$`)
+
+// publishedTrafficEnd is the latest window end in the traffic.json of every
+// snapshot kept under out_dir, so a newest snapshot without traffic figures
+// (the log unreadable, say) cannot hide an hour an older one published.
 func publishedTrafficEnd(outDir string) (time.Time, bool) {
-	data, err := bounded.ReadFile(filepath.Join(outDir, "current", "traffic.json"), snapshot.MaxFileBytes)
+	entries, err := os.ReadDir(filepath.Join(outDir, "snapshots"))
 	if err != nil {
 		return time.Time{}, false
 	}
-	var tr struct {
-		Windows []struct {
-			To string `json:"to"`
-		} `json:"windows"`
-	}
-	if json.Unmarshal(data, &tr) != nil {
-		return time.Time{}, false
-	}
 	var end time.Time
-	for _, w := range tr.Windows {
-		if t, err := time.Parse(time.RFC3339, w.To); err == nil && t.After(end) {
-			end = t
+	for n, e := range entries {
+		if n >= 100 {
+			break
+		}
+		if !e.IsDir() || !snapshotNameRe.MatchString(e.Name()) {
+			continue
+		}
+		p := filepath.Join(outDir, "snapshots", e.Name(), "traffic.json")
+		if info, err := os.Lstat(p); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		data, err := bounded.ReadFile(p, snapshot.MaxFileBytes)
+		if err != nil {
+			continue
+		}
+		var tr struct {
+			Windows []struct {
+				To string `json:"to"`
+			} `json:"windows"`
+		}
+		if json.Unmarshal(data, &tr) != nil {
+			continue
+		}
+		for _, w := range tr.Windows {
+			if t, err := time.Parse(time.RFC3339, w.To); err == nil && t.After(end) {
+				end = t
+			}
 		}
 	}
 	return end, !end.IsZero()
