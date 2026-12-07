@@ -196,7 +196,7 @@ func ReadRecords(dir string, now time.Time) ([]Record, int, error) {
 			refused++
 			continue
 		}
-		data, err := bounded.ReadFile(filepath.Join(dir, name), MaxRecordBytes)
+		data, err := bounded.ReadFileNoFollow(filepath.Join(dir, name), MaxRecordBytes)
 		if err != nil {
 			refused++
 			continue
@@ -592,7 +592,7 @@ func ReadExternalRecords(dir string, now time.Time) ([]Record, int, error) {
 			refused++
 			continue
 		}
-		data, err := bounded.ReadFile(filepath.Join(dir, name), MaxRecordBytes)
+		data, err := bounded.ReadFileNoFollow(filepath.Join(dir, name), MaxRecordBytes)
 		if err != nil {
 			refused++
 			continue
