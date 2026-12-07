@@ -300,10 +300,17 @@ func (st *State) Prune(now time.Time) {
 			kept = append(kept, e)
 		}
 	}
-	sort.SliceStable(kept, func(i, j int) bool { return kept[i].At.After(kept[j].At) })
+	// Over the cap, the oldest events that are not failures go first.
+	sort.SliceStable(kept, func(i, j int) bool {
+		if kept[i].failure() != kept[j].failure() {
+			return kept[i].failure()
+		}
+		return kept[i].At.After(kept[j].At)
+	})
 	if len(kept) > MaxStored {
 		kept = kept[:MaxStored]
 	}
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].At.After(kept[j].At) })
 	st.Events = kept
 	st.byID = map[string]int{}
 	for i, e := range st.Events {
@@ -315,7 +322,10 @@ func (st *State) Prune(now time.Time) {
 // its retention (up to MaxFailuresPublished), and the other events within
 // theirs, with consecutive successes of one kind and app on one UTC day
 // merged into one event with a count.
-func (st *State) Publish(now time.Time) []snapshot.Event {
+//
+// Release prefixes are published only while publishReleases is true, so a
+// withdrawn choice withdraws them from every kept event too.
+func (st *State) Publish(now time.Time, publishReleases bool) []snapshot.Event {
 	var fails, others []Stored
 	for _, e := range st.Events {
 		if e.At.After(now.Add(ClockSkew)) {
@@ -383,10 +393,10 @@ func (st *State) Publish(now time.Time) []snapshot.Event {
 		if e.App != "" {
 			ev.App = snapshot.S(e.App)
 		}
-		if e.Release != "" {
+		if e.Release != "" && publishReleases {
 			ev.Release = snapshot.S(e.Release)
 		}
-		if e.Ref != "" {
+		if e.Ref != "" && publishReleases {
 			ev.Evidence.Ref = snapshot.S(e.Ref)
 		}
 		if e.Reason != "" {

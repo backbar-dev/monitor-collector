@@ -403,6 +403,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 	// published, so a server without records says so.
 	recs := snapshot.Records{Schema: snapshot.Schema, Kind: snapshot.KindRecords, GeneratedAt: stamp,
 		Status: "not configured", Reason: "This server publishes no evidence records.", Records: []snapshot.RecordRef{}}
+	recordBytes := 0
 	if src.RecordsDir != "" {
 		list, refused, err := sources.ReadRecords(src.RecordsDir, now)
 		if err != nil {
@@ -414,8 +415,14 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 				// Monitor refuses a published record over the limit, and
 				// re-encoding can make a record larger, so the encoded form
 				// is what is measured.
-				if enc, err := json.MarshalIndent(r, "", " "); err != nil || len(enc)+1 > sources.MaxRecordBytes {
+				enc, err := json.MarshalIndent(r, "", " ")
+				if err != nil || len(enc)+1 > sources.MaxRecordBytes {
 					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: over the size limit once encoded\n", r.ID)
+					recs.Refused++
+					continue
+				}
+				if recordBytes+len(enc) > sources.MaxRecordsBytes {
+					fmt.Fprintf(os.Stderr, "monitor-collector: record %s refused: the records' byte budget is spent\n", r.ID)
 					recs.Refused++
 					continue
 				}
@@ -434,6 +441,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 					recs.Refused++
 					continue
 				}
+				recordBytes += len(enc) + 1
 				recs.Records = append(recs.Records, ref)
 			}
 		}
@@ -484,7 +492,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		srcState("app versions", true, false, "")
 	}
 	tl.Prune(now)
-	tlDoc.Events = tl.Publish(now)
+	tlDoc.Events = tl.Publish(now, cfg.Publish.ReleaseIDs)
 	if err := tl.Save(); err != nil {
 		return "", err
 	}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -483,5 +484,36 @@ func TestReviewerTrafficUnreadableKeepsAgeNotFreshness(t *testing.T) {
 		if at, err := time.Parse(time.RFC3339, rvStr(m["measured_at"])); err != nil || at.After(fixedNow) {
 			t.Errorf("summary request_rate reads as current: %v", m)
 		}
+	}
+}
+
+// A log path that is not a regular file (here a named pipe with no writer)
+// must not hang the collector: opening a FIFO for reading blocks until a
+// writer appears, and a hung run holds the lock, so nothing is published.
+func TestReviewerTrafficFIFODoesNotHang(t *testing.T) {
+	cfg, log := rvTrafficConfig(t)
+	if err := syscall.Mkfifo(log, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := Run(cfg, Options{Now: func() time.Time { return fixedNow }, Sleep: func(time.Duration) {}})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		out := filepath.Join(cfg.OutDir, "current")
+		if tr := rvDoc(t, out, "traffic.json"); tr["status"] == snapshot.Measured {
+			t.Errorf("a FIFO reads as measured")
+		}
+	case <-time.After(20 * time.Second):
+		// Unblock the reader so the test process can finish.
+		if f, err := os.OpenFile(log, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+		t.Fatal("Run hung opening a named pipe at the log path")
 	}
 }

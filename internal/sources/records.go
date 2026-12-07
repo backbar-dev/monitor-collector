@@ -21,6 +21,9 @@ const (
 	MaxRecords     = 200
 	MaxRecordBytes = 64 << 10
 	MaxRecordFiles = 1000 // entries looked at in the folder, before refusing the rest
+	// MaxRecordsBytes is the most the records may take of a snapshot, so the
+	// always-needed files still fit within its 16 MiB.
+	MaxRecordsBytes = 6 << 20
 )
 
 // The record formats, as the examples repository defines them

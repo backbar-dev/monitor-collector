@@ -116,7 +116,14 @@ type line struct {
 // Read reads the log from the cursor, at most MaxReadPerRun bytes, and
 // counts each complete line once. hosts maps a lower-case host to its app.
 func (st *State) Read(path string, hosts map[string]string, now time.Time) error {
-	f, err := os.Open(path)
+	// The log must be a regular file: a named pipe would block the open and
+	// hold the collector's lock, and a link could point the reader elsewhere.
+	if li, err := os.Lstat(path); err != nil {
+		return err
+	} else if !li.Mode().IsRegular() {
+		return errors.New("not a regular file")
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
 	}

@@ -401,3 +401,26 @@ func TestReviewerTimelineAppUpdated(t *testing.T) {
 		})
 	}
 }
+
+// When the operator stops publishing release identifiers, none published
+// earlier comes back from the timeline's private history: every later
+// snapshot withholds them, including in old "app updated" and deploy events.
+func TestReviewerTimelineWithdrawnReleaseIDs(t *testing.T) {
+	r2 := "abcdefabcdef0123456789abcdef0123456789ab"
+	cfg := fixtureConfig(t)
+	cfg.Publish.ReleaseIDs = true
+	root := rvWriteDocker(t, "", rvBaseCtrs())
+	cfg.Sources.DockerRoot = root
+	rvRun(t, cfg, fixedNow)
+	rvWriteDocker(t, root, rvWithMonitor(func(c *rvCtr) { c.Labels["org.opencontainers.image.revision"] = r2 }))
+	rvRun(t, cfg, fixedNow.Add(30*time.Second))
+	cfg.Publish.ReleaseIDs = false
+	out := rvRun(t, cfg, fixedNow.Add(60*time.Second))
+	rvNoNeedles(t, out, "published after release IDs were withdrawn",
+		[]string{r2[:12], rvRevMonitor[:12], "111111111111", "222222222222", "333333333333"})
+	for _, e := range rvEvents(t, out, "") {
+		if e["release"] != nil || (rvObj(e["evidence"])["ref"] != nil && e["kind"] != "intervention") {
+			t.Errorf("an event keeps a release identifier after it was withdrawn: %v", e)
+		}
+	}
+}
