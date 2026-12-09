@@ -1,5 +1,8 @@
 # monitor-collector
 
+monitor-collector is a shared service of Backbar, a platform that lets small organisations run small, secure and inexpensive apps built largely with AI help. It is the host-side half of Monitor, the component that reads and shows evidence, and any Backbar instance may run it.
+[How it fits together](https://github.com/uppertoe/vps-base-template/blob/main/design-docs/how-it-fits-together.md) describes the whole platform.
+
 The host-side collector for Monitor, Backbar's operational and security
 evidence. It runs as root on a timer, reads the host's own measurements and
 the scaffold's evidence files, and publishes a bounded, sanitised snapshot
