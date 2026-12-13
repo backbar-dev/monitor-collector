@@ -6,12 +6,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
 )
 
 // Schema versions the configuration file.
 const Schema = "backbar.monitor.collector-config/1"
+
+const (
+	RoleApplication    = "application"
+	RoleInfrastructure = "infrastructure"
+	RoleObservability  = "observability"
+)
 
 // App is one app on the allowlist. Services are the Compose service names
 // whose containers belong to it.
@@ -22,6 +29,31 @@ type App struct {
 	// Hosts are the exact public host names that belong to the app, which
 	// the proxy's log names in each request.
 	Hosts []string `json:"hosts"`
+	// Role is optional in legacy configs. Explicit roles classify every app
+	// group for the apps-running aggregate.
+	Role string `json:"role,omitempty"`
+}
+
+// UnmarshalJSON distinguishes an omitted role from an explicit empty or null
+// role while retaining the strict field checks used by Load.
+func (a *App) UnmarshalJSON(data []byte) error {
+	type appFields App
+	fields := struct {
+		*appFields
+		Role json.RawMessage `json:"role"`
+	}{appFields: (*appFields)(a)}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&fields); err != nil {
+		return err
+	}
+	a.Role = ""
+	if fields.Role != nil {
+		if err := json.Unmarshal(fields.Role, &a.Role); err != nil || a.Role == "" {
+			return fmt.Errorf("config: app %s: role must be application, infrastructure or observability", a.Name)
+		}
+	}
+	return nil
 }
 
 // Disk is one filesystem to measure, published by its label only.
@@ -179,11 +211,19 @@ func (c *Config) validate() error {
 		return fmt.Errorf("config: too many apps, disks, backups or scan sources")
 	}
 	seen := map[string]bool{}
+	explicitRoles := 0
 	for _, a := range c.Apps {
 		if !nameRe.MatchString(a.Name) || !labelRe.MatchString(a.Title) || seen[a.Name] {
 			return fmt.Errorf("config: app %q needs a unique lower-case name and a plain title", a.Name)
 		}
 		seen[a.Name] = true
+		switch a.Role {
+		case "":
+		case RoleApplication, RoleInfrastructure, RoleObservability:
+			explicitRoles++
+		default:
+			return fmt.Errorf("config: app %s: role must be application, infrastructure or observability", a.Name)
+		}
 		for _, s := range a.Services {
 			if !nameRe.MatchString(s) {
 				return fmt.Errorf("config: app %s: service %q is not a plain name", a.Name, s)
@@ -195,6 +235,27 @@ func (c *Config) validate() error {
 		for _, h := range a.Hosts {
 			if !hostRe.MatchString(h) {
 				return fmt.Errorf("config: app %s: host %q is not a plain host name", a.Name, h)
+			}
+		}
+	}
+	if explicitRoles != 0 {
+		if explicitRoles != len(c.Apps) {
+			return fmt.Errorf("config: role is required on every app when any app declares a role")
+		}
+		project := strings.TrimSpace(c.ComposeProject)
+		if project == "" {
+			return fmt.Errorf("config: compose_project is required when apps declare roles")
+		}
+		if project != c.ComposeProject {
+			return fmt.Errorf("config: compose_project must not have surrounding whitespace when apps declare roles")
+		}
+		owners := map[string]string{}
+		for _, a := range c.Apps {
+			for _, service := range a.Services {
+				if owner := owners[service]; owner != "" && owner != a.Name {
+					return fmt.Errorf("config: service %q belongs to both %s and %s with explicit app roles", service, owner, a.Name)
+				}
+				owners[service] = a.Name
 			}
 		}
 	}

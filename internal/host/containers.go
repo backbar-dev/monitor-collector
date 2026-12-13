@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -79,7 +80,7 @@ var idRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 type dockerMeta struct {
 	Image string `json:"Image"`
 	State struct {
-		Running    bool   `json:"Running"`
+		Running    *bool  `json:"Running"`
 		StartedAt  string `json:"StartedAt"`
 		FinishedAt string `json:"FinishedAt"`
 		Health     *struct {
@@ -94,6 +95,9 @@ type dockerMeta struct {
 		Labels map[string]string `json:"Labels"`
 	} `json:"Config"`
 }
+
+// ErrInventoryIncomplete prevents a partial scan from looking like a smaller host.
+var ErrInventoryIncomplete = errors.New("incomplete container metadata")
 
 // ReadContainers lists containers from dockerRoot/containers and joins each
 // to its cgroup under cgroupRoot. It supports both cgroup v2 layouts Docker
@@ -113,21 +117,18 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 			continue
 		}
 		if len(out) >= MaxContainers {
-			break
+			return nil, ErrInventoryIncomplete
 		}
 		data, err := bounded.ReadFile(filepath.Join(dir, id, "config.v2.json"), 1<<20)
-		if err != nil {
-			continue
-		}
 		var m dockerMeta
-		if json.Unmarshal(data, &m) != nil {
-			continue
+		if err != nil || json.Unmarshal(data, &m) != nil || m.State.Running == nil {
+			return nil, ErrInventoryIncomplete
 		}
 		c := Container{
 			ID:         id,
 			Project:    m.Config.Labels["com.docker.compose.project"],
 			Service:    m.Config.Labels["com.docker.compose.service"],
-			Running:    m.State.Running,
+			Running:    *m.State.Running,
 			Restarts:   m.RestartCount,
 			Image:      m.Image,
 			StartedAt:  m.State.StartedAt,
