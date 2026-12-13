@@ -1,7 +1,7 @@
 # monitor-collector
 
 monitor-collector is a shared service of Backbar, a platform that lets small organisations run small, secure and inexpensive apps built largely with AI help. It is the host-side half of Monitor, the component that reads and shows evidence, and any Backbar instance may run it.
-[How it fits together](https://github.com/uppertoe/vps-base-template/blob/main/design-docs/how-it-fits-together.md) describes the whole platform.
+Machine’s `design-docs/how-it-fits-together.md` describes the whole platform.
 
 The host-side collector for Monitor, Backbar's operational and security
 evidence. It runs as root on a timer, reads the host's own measurements and
@@ -12,6 +12,8 @@ else.
 The collector is a single Go binary that uses the standard library only. It
 never talks to the Docker socket, runs no other programs and opens no network
 connection.
+
+Read the [Backbar engineering handbook](https://github.com/backbar-dev/engineering) for the shared workflow. With [Induction](https://github.com/backbar-dev/cli) installed, run `backbar guide monitor` and `backbar guide engineering`.
 
 ## What it reads
 
@@ -273,4 +275,4 @@ demonstration host. Today they run in the post-provision smoke test and
 
 ## Licence
 
-MIT, held by Eamonn Upperton.
+See [LICENSE](LICENSE) for the MIT terms and copyright notice.
