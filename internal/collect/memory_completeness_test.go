@@ -92,3 +92,23 @@ func TestMemoryRequiresEveryRunningContainer(t *testing.T) {
 		})
 	}
 }
+
+func TestOtherContainerCounters(t *testing.T) {
+	const stamp = "2026-12-12T06:00:00Z"
+	cfg := &config.Config{ComposeProject: "deploy", Apps: []config.App{{Name: "website", Title: "Website", Services: []string{"website"}}}}
+	cs := []host.Container{
+		{Project: "deploy", Service: "website", Running: true, Restarts: 19},
+		{Project: "deploy", Service: "private-name", Running: true, Restarts: 3},
+		{Project: "private-project", Service: "website", Restarts: 2, OOMKills: 1},
+	}
+	var services snapshot.Services
+	appSummaries(cfg, cs, stamp, &services)
+	o := services.Other
+	if o.ContainersRunning != 1 || o.ContainersTotal == nil || *o.ContainersTotal != 2 || o.Restarts == nil || o.Restarts.Value == nil || *o.Restarts.Value != 5 || o.OOMKills == nil || o.OOMKills.Value == nil || *o.OOMKills.Value != 1 {
+		t.Fatalf("incorrect anonymous totals: %+v", o)
+	}
+	b, err := json.Marshal(o)
+	if err != nil || strings.Contains(string(b), "private") || strings.Contains(string(b), "website") {
+		t.Fatal("unexpected identifying data in aggregate")
+	}
+}

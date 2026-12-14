@@ -274,3 +274,13 @@ demonstration host. Today they run in the post-provision smoke test and
 ## Licence
 
 MIT, held by Eamonn Upperton.
+
+### Containers outside the catalogue
+
+The `other` group in `services.json` combines containers outside the configured
+project or service list. It includes the running and total counts, combined
+memory of running containers and, when the group has members, sums of the
+restart and out-of-memory counters. Membership can change between samples.
+These counters describe the current group and cannot establish how many
+events occurred since the last sample. Names and identifiers stay private.
+Older snapshots omit the total and both counters.

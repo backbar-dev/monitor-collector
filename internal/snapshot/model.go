@@ -257,11 +257,14 @@ type Records struct {
 	Refused     int         `json:"refused"`
 }
 
-// Other aggregates every container that is not on the allowlist, by count
-// and total memory only.
+// Other aggregates every container that is not on the allowlist, without names or identifiers.
 type Other struct {
-	ContainersRunning int    `json:"containers_running"`
-	MemoryMiB         Metric `json:"memory_mib"`
+	// Older collectors only supply running count and memory. Missing is not zero.
+	ContainersTotal   *int    `json:"containers_total,omitempty"`
+	Restarts          *Metric `json:"restarts,omitempty"`
+	OOMKills          *Metric `json:"oom_kills,omitempty"`
+	ContainersRunning int     `json:"containers_running"`
+	MemoryMiB         Metric  `json:"memory_mib"`
 }
 
 // Services is services.json.

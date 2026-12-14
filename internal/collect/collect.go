@@ -569,7 +569,10 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		memReads       int
 		restarts, ooms uint64
 	}
-	countRunning := func(a *acc, c host.Container) {
+	countContainer := func(a *acc, c host.Container) {
+		a.total++
+		a.restarts += uint64(c.Restarts)
+		a.ooms += c.OOMKills
 		if !c.Running {
 			return
 		}
@@ -599,15 +602,11 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		}
 		i, ok := byService[c.Service]
 		if !ok || (cfg.ComposeProject != "" && c.Project != cfg.ComposeProject) {
-			countRunning(&other, c)
+			countContainer(&other, c)
 			continue
 		}
 		mine[i] = append(mine[i], c)
-		a := &accs[i]
-		a.total++
-		a.restarts += uint64(c.Restarts)
-		a.ooms += c.OOMKills
-		countRunning(a, c)
+		countContainer(&accs[i], c)
 	}
 	appsRunning := 0
 	for i, a := range cfg.Apps {
@@ -635,7 +634,13 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		describeApp(cfg, a, mine[i], &app, stamp)
 		out.Apps = append(out.Apps, app)
 	}
+	out.Other.ContainersTotal = &other.total
 	out.Other.ContainersRunning = other.running
+	if other.total > 0 {
+		restarts := snapshot.Measure(float64(other.restarts), "restarts", "container metadata", stamp)
+		kills := snapshot.Measure(float64(other.ooms), "kills", "cgroup v2", stamp)
+		out.Other.Restarts, out.Other.OOMKills = &restarts, &kills
+	}
 	out.Other.MemoryMiB = memory(other, "No other container is running.")
 	return appsRunning, running
 }
