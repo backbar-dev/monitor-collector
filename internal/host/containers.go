@@ -28,6 +28,7 @@ type Container struct {
 	MemoryBytes uint64
 	HasMemory   bool
 	OOMKills    uint64
+	HasOOMKills bool
 	// Image is the container's image ID (sha256:<hex>), as Docker records it.
 	Image string
 	// StartedAt is when the container last started, and FinishedAt when it
@@ -149,7 +150,7 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 		}
 		if p, ok := cg[id]; ok && c.Running {
 			c.MemoryBytes, c.HasMemory = workingSet(p)
-			c.OOMKills = oomKills(p)
+			c.OOMKills, c.HasOOMKills = oomKills(p)
 		}
 		out = append(out, c)
 	}
@@ -200,31 +201,31 @@ func workingSet(dir string) (uint64, bool) {
 	if err != nil {
 		return cur, true
 	}
-	inactive := statField(stat, "inactive_file")
+	inactive, _ := statField(stat, "inactive_file")
 	if inactive > cur {
 		return cur, true
 	}
 	return cur - inactive, true
 }
 
-func oomKills(dir string) uint64 {
+func oomKills(dir string) (uint64, bool) {
 	data, err := bounded.ReadFile(filepath.Join(dir, "memory.events"), 16<<10)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	return statField(data, "oom_kill")
 }
 
-func statField(data []byte, key string) uint64 {
+func statField(data []byte, key string) (uint64, bool) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
 		if len(f) == 2 && f[0] == key {
-			v, _ := strconv.ParseUint(f[1], 10, 64)
-			return v
+			v, err := strconv.ParseUint(f[1], 10, 64)
+			return v, err == nil
 		}
 	}
-	return 0
+	return 0, false
 }
 
 func readUint(path string) (uint64, error) {

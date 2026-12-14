@@ -98,8 +98,8 @@ func TestOtherContainerCounters(t *testing.T) {
 	cfg := &config.Config{ComposeProject: "deploy", Apps: []config.App{{Name: "website", Title: "Website", Services: []string{"website"}}}}
 	cs := []host.Container{
 		{Project: "deploy", Service: "website", Running: true, Restarts: 19},
-		{Project: "deploy", Service: "private-name", Running: true, Restarts: 3},
-		{Project: "private-project", Service: "website", Restarts: 2, OOMKills: 1},
+		{Project: "deploy", Service: "private-name", Running: true, Restarts: 3, HasOOMKills: true, OOMKills: 1},
+		{Project: "private-project", Service: "website", Restarts: 2},
 	}
 	var services snapshot.Services
 	appSummaries(cfg, cs, stamp, &services)
@@ -110,5 +110,22 @@ func TestOtherContainerCounters(t *testing.T) {
 	b, err := json.Marshal(o)
 	if err != nil || strings.Contains(string(b), "private") || strings.Contains(string(b), "website") {
 		t.Fatal("unexpected identifying data in aggregate")
+	}
+}
+
+func TestPartialMemoryEvents(t *testing.T) {
+	for _, complete := range []bool{false, true} {
+		cfg := &config.Config{Apps: []config.App{{Name: "website", Services: []string{"website"}}}}
+		cs := []host.Container{}
+		for _, service := range []string{"website", "unknown"} {
+			cs = append(cs, host.Container{Service: service, Running: true, HasOOMKills: true}, host.Container{Service: service, Running: true, HasOOMKills: complete})
+		}
+		var v snapshot.Services
+		appSummaries(cfg, cs, "2026-12-12T06:00:00Z", &v)
+		for _, m := range []snapshot.Metric{v.Apps[0].OOMKills, *v.Other.OOMKills} {
+			if complete && (m.Value == nil || *m.Value != 0 || m.Status != snapshot.Measured) || !complete && (m.Value != nil || m.Status != snapshot.Unavailable) {
+				t.Fatal(m)
+			}
+		}
 	}
 }

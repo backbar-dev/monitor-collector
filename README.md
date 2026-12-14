@@ -284,3 +284,6 @@ restart and out-of-memory counters. Membership can change between samples.
 These counters describe the current group and cannot establish how many
 events occurred since the last sample. Names and identifiers stay private.
 Older snapshots omit the total and both counters.
+The memory kill counter covers running containers only. If any running
+member lacks a readable counter the aggregate is unavailable. With no
+running members it is unmeasured.
