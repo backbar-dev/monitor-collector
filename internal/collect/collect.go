@@ -568,16 +568,33 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		mem            uint64
 		memReads       int
 		restarts, ooms uint64
+		oomReads       int
 	}
-	countRunning := func(a *acc, c host.Container) {
+	countContainer := func(a *acc, c host.Container) {
+		a.total++
+		a.restarts += uint64(c.Restarts)
+
 		if !c.Running {
 			return
 		}
 		a.running++
+		if c.HasOOMKills {
+			a.ooms += c.OOMKills
+			a.oomReads++
+		}
 		if c.HasMemory {
 			a.mem += c.MemoryBytes
 			a.memReads++
 		}
+	}
+	killsFor := func(a acc) snapshot.Metric {
+		if a.running == 0 {
+			return snapshot.Gap(snapshot.NotMeasured, "kills", "cgroup v2", "No running container has a current memory counter.")
+		}
+		if a.oomReads != a.running {
+			return snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", "The memory kill counter was unavailable for one or more running containers.")
+		}
+		return snapshot.Measure(float64(a.ooms), "kills", "cgroup v2", stamp)
 	}
 	memory := func(a acc, emptyReason string) snapshot.Metric {
 		if a.running == 0 {
@@ -599,15 +616,11 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		}
 		i, ok := byService[c.Service]
 		if !ok || (cfg.ComposeProject != "" && c.Project != cfg.ComposeProject) {
-			countRunning(&other, c)
+			countContainer(&other, c)
 			continue
 		}
 		mine[i] = append(mine[i], c)
-		a := &accs[i]
-		a.total++
-		a.restarts += uint64(c.Restarts)
-		a.ooms += c.OOMKills
-		countRunning(a, c)
+		countContainer(&accs[i], c)
 	}
 	appsRunning := 0
 	for i, a := range cfg.Apps {
@@ -627,7 +640,7 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		app.MemoryMiB = memory(x, "No container in this app is running.")
 		if x.total > 0 {
 			app.Restarts = snapshot.Measure(float64(x.restarts), "restarts", "container metadata", stamp)
-			app.OOMKills = snapshot.Measure(float64(x.ooms), "kills", "cgroup v2", stamp)
+			app.OOMKills = killsFor(x)
 		} else {
 			app.Restarts = snapshot.Gap(snapshot.Unavailable, "restarts", "container metadata", "The app has no container on this host.")
 			app.OOMKills = snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", "The app has no container on this host.")
@@ -635,7 +648,13 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		describeApp(cfg, a, mine[i], &app, stamp)
 		out.Apps = append(out.Apps, app)
 	}
+	out.Other.ContainersTotal = &other.total
 	out.Other.ContainersRunning = other.running
+	if other.total > 0 {
+		restarts := snapshot.Measure(float64(other.restarts), "restarts", "container metadata", stamp)
+		kills := killsFor(other)
+		out.Other.Restarts, out.Other.OOMKills = &restarts, &kills
+	}
 	out.Other.MemoryMiB = memory(other, "No other container is running.")
 	return appsRunning, running
 }
