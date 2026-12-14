@@ -2,7 +2,7 @@ package collect
 
 // Reviewer tests for C15 in services.json: each app's version, limits,
 // declaration and start time. The declaration fixtures use the label exactly
-// as vps-app-kit's declaration package writes it (members, public and
+// as Circuit's declaration package writes it (members, public and
 // webhooks as lists of {path, reason}, smtp as a host string,
 // hard_unconfirmed, card_pages, card_roles, network), because that is what a
 // real image carries.

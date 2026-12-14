@@ -1,7 +1,7 @@
 # monitor-collector
 
 monitor-collector is a shared service of Backbar, a platform that lets small organisations run small, secure and inexpensive apps built largely with AI help. It is the host-side half of Monitor, the component that reads and shows evidence, and any Backbar instance may run it.
-[How it fits together](https://github.com/uppertoe/vps-base-template/blob/main/design-docs/how-it-fits-together.md) describes the whole platform.
+[How it fits together](https://github.com/backbar-dev/machine/blob/main/design-docs/how-it-fits-together.md) describes the whole platform.
 
 The host-side collector for Monitor, Backbar's operational and security
 evidence. It runs as root on a timer, reads the host's own measurements and
@@ -125,7 +125,7 @@ set is `not set`, with no value. Nothing else in `config.v2.json` or
 
 ### Signed-identity mode
 
-An app built on vps-app-kit from its C7 release prints, from its
+An app built on Circuit from its C7 release prints, from its
 healthcheck, one line `gateway-assertion=<off|warn|enforce>`: the mode its
 router uses to check the sign-in service's signed identity. Docker keeps
 each healthcheck run's output in the container's state, and the collector
@@ -245,7 +245,7 @@ The `deploy/` folder holds the systemd unit and timer and an example
 configuration. The unit runs in the background slice at idle priority, with
 `MemoryMax=64M`, no network and write access to its two folders only. The
 Monitor app mounts `/var/lib/backbar-monitor/public` read-only. The scaffold's
-`monitor-collector` role (vps-base-template) installs a pinned release with
+`monitor-collector` role (Machine) installs a pinned release with
 the same unit and timer, off unless the inventory turns it on.
 
 ## The owner's decisions (2026-12-07)
