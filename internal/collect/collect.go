@@ -204,6 +204,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 				Declaration: snapshot.Declaration{Status: snapshot.NotDeclared, Reason: reason}})
 		}
 	} else {
+		cfg, containers = publicInventory(cfg, containers)
 		running := inventoryCounts(cfg, containers, stamp, &services, &sum)
 		series["containers_running"] = float64(running)
 	}

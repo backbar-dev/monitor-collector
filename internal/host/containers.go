@@ -15,10 +15,10 @@ import (
 	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
 )
 
-// Container is what the collector learns about one container. Only the
-// Compose project and service labels are read from Docker's metadata; the
-// rest of that file (the environment, mounts and command) is never kept.
+// Container is what the collector learns about one container. The optional public inventory uses Docker's name for standalone containers.
+// Environment, mounts and commands are never kept.
 type Container struct {
+	Name     string
 	ID       string
 	Project  string
 	Service  string
@@ -79,6 +79,7 @@ var idRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // The parts of config.v2.json the collector decodes. Everything else in the
 // file, including the environment, is skipped by the decoder.
 type dockerMeta struct {
+	Name  string `json:"Name"`
 	Image string `json:"Image"`
 	State struct {
 		Running    *bool  `json:"Running"`
@@ -126,6 +127,7 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 			return nil, ErrInventoryIncomplete
 		}
 		c := Container{
+			Name:       strings.TrimPrefix(m.Name, "/"),
 			ID:         id,
 			Project:    m.Config.Labels["com.docker.compose.project"],
 			Service:    m.Config.Labels["com.docker.compose.service"],
