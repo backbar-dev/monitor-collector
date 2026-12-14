@@ -9,7 +9,7 @@ package collect
 // is one constant or function here, so that the builder can correct the
 // fixture without touching an assertion:
 //
-//   - rvJobFile / rvJobUnit: vps-job-result (vps-base-template) writes
+//   - rvJobFile / rvJobUnit: vps-job-result (Machine) writes
 //     job-results/<unit>.json with the full systemd unit name, so the backup
 //     job's file is backup.service.json and its "unit" is "backup.service".
 //   - rvInterventionTime and rvKnownInterventionKind: the design names "the
