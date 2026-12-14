@@ -130,8 +130,9 @@ type Traffic struct {
 // Publish holds the operator's choices about evidence the public access
 // matrix keeps for operators by default.
 type Publish struct {
-	BackupAge  bool `json:"backup_age"`
-	ReleaseIDs bool `json:"release_ids"`
+	AllContainers bool `json:"all_containers,omitempty"`
+	BackupAge     bool `json:"backup_age"`
+	ReleaseIDs    bool `json:"release_ids"`
 }
 
 // Config is the whole file.

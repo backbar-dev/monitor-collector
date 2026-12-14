@@ -287,3 +287,14 @@ Older snapshots omit the total and both counters.
 The memory kill counter covers running containers only. If any running
 member lacks a readable counter the aggregate is unavailable. With no
 running members it is unmeasured.
+
+### Fully public demo hosts
+
+Set `publish.all_containers` to true only on a host whose entire inventory
+is public. Every sample adds current Compose services and standalone Docker
+containers to the configured catalogue. Replicas share one row. Stopped
+containers remain visible until removed. Configured entries retain their
+titles and host mappings. Discovered entries disappear when removed.
+Names outside the configured project and standalone names get a short
+suffix to keep links distinct. This option defaults to false. Publishing
+release identifiers is a separate choice.
