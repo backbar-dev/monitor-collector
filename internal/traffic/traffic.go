@@ -9,7 +9,6 @@ package traffic
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"math"
 	"os"
@@ -135,25 +134,11 @@ type line struct {
 // Read reads the log from the cursor, at most MaxReadPerRun bytes, and
 // counts each complete line once. hosts maps a lower-case host to its app.
 func (st *State) Read(path string, hosts map[string]string, now time.Time) error {
-	// The log must be a regular file: a named pipe would block the open and
-	// hold the collector's lock, and a link could point the reader elsewhere.
-	if li, err := os.Lstat(path); err != nil {
-		return err
-	} else if !li.Mode().IsRegular() {
-		return errors.New("not a regular file")
-	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	f, info, err := bounded.OpenLogNoFollow(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("not a regular file")
-	}
 	var dev, ino uint64
 	if s, ok := info.Sys().(*syscall.Stat_t); ok {
 		dev, ino = uint64(s.Dev), uint64(s.Ino)

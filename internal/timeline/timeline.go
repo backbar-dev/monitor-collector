@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -226,18 +227,13 @@ func (st *State) Jobs(dir string, now time.Time) bool {
 		if r.Finished >= r.LastAttempt {
 			at = time.Unix(r.Finished, 0)
 		}
-		e := Stored{ID: eventID("job", unit, itoa(r.LastAttempt)), At: at, Kind: kind, EvKind: "job record", Outcome: Succeeded}
+		e := Stored{ID: eventID("job", unit, strconv.FormatInt(r.LastAttempt, 10)), At: at, Kind: kind, EvKind: "job record", Outcome: Succeeded}
 		if r.Result != "success" {
 			e.Outcome, e.Reason = Failed, jobReason(r.Result)
 		}
 		st.add(e, now)
 	}
 	return true
-}
-
-func itoa(n int64) string {
-	b, _ := json.Marshal(n)
-	return string(b)
 }
 
 // Interventions records each line of the ledger by its time and kind only.
