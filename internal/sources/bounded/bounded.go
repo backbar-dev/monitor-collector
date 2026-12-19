@@ -48,28 +48,47 @@ func Open(path string, limit int64) (*os.File, error) {
 }
 
 func open(path string, limit int64, flags int) (*os.File, error) {
-	// No waiting on a named pipe swapped in after the caller looked at the
-	// entry: the regular-file check below refuses what is opened. Configured
-	// paths may be links (/etc/machine-id is on some systems); files in a
-	// folder someone else writes are opened with O_NOFOLLOW as well.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|flags, 0)
+	f, st, err := openRegular(path, flags)
 	if err != nil {
 		return nil, err
-	}
-	st, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	if !st.Mode().IsRegular() {
-		f.Close()
-		return nil, fmt.Errorf("not a regular file")
 	}
 	if st.Size() > limit {
 		f.Close()
 		return nil, fmt.Errorf("%w (%d bytes)", ErrTooLarge, limit)
 	}
 	return f, nil
+}
+
+// OpenLogNoFollow returns the opened log and its metadata for rotation
+// checks. Logs can grow beyond a single read, so the caller bounds the read.
+func OpenLogNoFollow(path string) (*os.File, os.FileInfo, error) {
+	if st, err := os.Lstat(path); err != nil {
+		return nil, nil, err
+	} else if !st.Mode().IsRegular() {
+		return nil, nil, errors.New("not a regular file")
+	}
+	return openRegular(path, syscall.O_NOFOLLOW)
+}
+
+func openRegular(path string, flags int) (*os.File, os.FileInfo, error) {
+	// No waiting on a named pipe swapped in after the caller looked at the
+	// entry: the regular-file check below refuses what is opened. Configured
+	// paths may be links (/etc/machine-id is on some systems); files in a
+	// folder someone else writes are opened with O_NOFOLLOW as well.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|flags, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	if !st.Mode().IsRegular() {
+		f.Close()
+		return nil, nil, errors.New("not a regular file")
+	}
+	return f, st, nil
 }
 
 // Reader wraps r so that reading past limit fails rather than truncating.

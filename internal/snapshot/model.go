@@ -118,10 +118,12 @@ type Summary struct {
 	Load15             Metric `json:"load_15m"`
 	Load1PerCore       Metric `json:"load_1m_per_core"`
 	ContainersRunning  Metric `json:"containers_running"`
-	AppsRunning        Metric `json:"apps_running"`
-	RequestRate        Metric `json:"request_rate"`
-	LatencyP95         Metric `json:"latency_p95_ms"`
-	ErrorShare         Metric `json:"error_share"`
+	// ApplicationRolesUsed is absent when the collector did not specify its counting rule.
+	ApplicationRolesUsed *bool  `json:"application_roles_used,omitempty"`
+	AppsRunning          Metric `json:"apps_running"`
+	RequestRate          Metric `json:"request_rate"`
+	LatencyP95           Metric `json:"latency_p95_ms"`
+	ErrorShare           Metric `json:"error_share"`
 
 	Disks            []Disk   `json:"disks"`
 	BackupsStatus    string   `json:"backups_status"`
@@ -255,11 +257,14 @@ type Records struct {
 	Refused     int         `json:"refused"`
 }
 
-// Other aggregates every container that is not on the allowlist, by count
-// and total memory only.
+// Other aggregates every container that is not on the allowlist, without names or identifiers.
 type Other struct {
-	ContainersRunning int    `json:"containers_running"`
-	MemoryMiB         Metric `json:"memory_mib"`
+	// Older collectors only supply running count and memory. Missing is not zero.
+	ContainersTotal   *int    `json:"containers_total,omitempty"`
+	Restarts          *Metric `json:"restarts,omitempty"`
+	OOMKills          *Metric `json:"oom_kills,omitempty"`
+	ContainersRunning int     `json:"containers_running"`
+	MemoryMiB         Metric  `json:"memory_mib"`
 }
 
 // Services is services.json.

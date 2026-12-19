@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,10 +15,10 @@ import (
 	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
 )
 
-// Container is what the collector learns about one container. Only the
-// Compose project and service labels are read from Docker's metadata; the
-// rest of that file (the environment, mounts and command) is never kept.
+// Container is what the collector learns about one container. The optional public inventory uses Docker's name for standalone containers.
+// Environment, mounts and commands are never kept.
 type Container struct {
+	Name     string
 	ID       string
 	Project  string
 	Service  string
@@ -27,6 +28,7 @@ type Container struct {
 	MemoryBytes uint64
 	HasMemory   bool
 	OOMKills    uint64
+	HasOOMKills bool
 	// Image is the container's image ID (sha256:<hex>), as Docker records it.
 	Image string
 	// StartedAt is when the container last started, and FinishedAt when it
@@ -77,9 +79,10 @@ var idRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // The parts of config.v2.json the collector decodes. Everything else in the
 // file, including the environment, is skipped by the decoder.
 type dockerMeta struct {
+	Name  string `json:"Name"`
 	Image string `json:"Image"`
 	State struct {
-		Running    bool   `json:"Running"`
+		Running    *bool  `json:"Running"`
 		StartedAt  string `json:"StartedAt"`
 		FinishedAt string `json:"FinishedAt"`
 		Health     *struct {
@@ -94,6 +97,9 @@ type dockerMeta struct {
 		Labels map[string]string `json:"Labels"`
 	} `json:"Config"`
 }
+
+// ErrInventoryIncomplete prevents a partial scan from looking like a smaller host.
+var ErrInventoryIncomplete = errors.New("incomplete container metadata")
 
 // ReadContainers lists containers from dockerRoot/containers and joins each
 // to its cgroup under cgroupRoot. It supports both cgroup v2 layouts Docker
@@ -113,21 +119,19 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 			continue
 		}
 		if len(out) >= MaxContainers {
-			break
+			return nil, ErrInventoryIncomplete
 		}
 		data, err := bounded.ReadFile(filepath.Join(dir, id, "config.v2.json"), 1<<20)
-		if err != nil {
-			continue
-		}
 		var m dockerMeta
-		if json.Unmarshal(data, &m) != nil {
-			continue
+		if err != nil || json.Unmarshal(data, &m) != nil || m.State.Running == nil {
+			return nil, ErrInventoryIncomplete
 		}
 		c := Container{
+			Name:       strings.TrimPrefix(m.Name, "/"),
 			ID:         id,
 			Project:    m.Config.Labels["com.docker.compose.project"],
 			Service:    m.Config.Labels["com.docker.compose.service"],
-			Running:    m.State.Running,
+			Running:    *m.State.Running,
 			Restarts:   m.RestartCount,
 			Image:      m.Image,
 			StartedAt:  m.State.StartedAt,
@@ -148,7 +152,7 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 		}
 		if p, ok := cg[id]; ok && c.Running {
 			c.MemoryBytes, c.HasMemory = workingSet(p)
-			c.OOMKills = oomKills(p)
+			c.OOMKills, c.HasOOMKills = oomKills(p)
 		}
 		out = append(out, c)
 	}
@@ -199,31 +203,31 @@ func workingSet(dir string) (uint64, bool) {
 	if err != nil {
 		return cur, true
 	}
-	inactive := statField(stat, "inactive_file")
+	inactive, _ := statField(stat, "inactive_file")
 	if inactive > cur {
 		return cur, true
 	}
 	return cur - inactive, true
 }
 
-func oomKills(dir string) uint64 {
+func oomKills(dir string) (uint64, bool) {
 	data, err := bounded.ReadFile(filepath.Join(dir, "memory.events"), 16<<10)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	return statField(data, "oom_kill")
 }
 
-func statField(data []byte, key string) uint64 {
+func statField(data []byte, key string) (uint64, bool) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
 		if len(f) == 2 && f[0] == key {
-			v, _ := strconv.ParseUint(f[1], 10, 64)
-			return v
+			v, err := strconv.ParseUint(f[1], 10, 64)
+			return v, err == nil
 		}
 	}
-	return 0
+	return 0, false
 }
 
 func readUint(path string) (uint64, error) {

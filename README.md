@@ -1,7 +1,7 @@
 # monitor-collector
 
 monitor-collector is a shared service of Backbar, a platform that lets small organisations run small, secure and inexpensive apps built largely with AI help. It is the host-side half of Monitor, the component that reads and shows evidence, and any Backbar instance may run it.
-Machine’s `design-docs/how-it-fits-together.md` describes the whole platform.
+[How it fits together](https://github.com/backbar-dev/machine/blob/main/design-docs/how-it-fits-together.md) describes the whole platform.
 
 The host-side collector for Monitor, Backbar's operational and security
 evidence. It runs as root on a timer, reads the host's own measurements and
@@ -127,7 +127,7 @@ set is `not set`, with no value. Nothing else in `config.v2.json` or
 
 ### Signed-identity mode
 
-An app built on vps-app-kit from its C7 release prints, from its
+An app built on Circuit from its C7 release prints, from its
 healthcheck, one line `gateway-assertion=<off|warn|enforce>`: the mode its
 router uses to check the sign-in service's signed identity. Docker keeps
 each healthcheck run's output in the container's state, and the collector
@@ -247,7 +247,7 @@ The `deploy/` folder holds the systemd unit and timer and an example
 configuration. The unit runs in the background slice at idle priority, with
 `MemoryMax=64M`, no network and write access to its two folders only. The
 Monitor app mounts `/var/lib/backbar-monitor/public` read-only. The scaffold's
-`monitor-collector` role (vps-base-template) installs a pinned release with
+`monitor-collector` role (Machine) installs a pinned release with
 the same unit and timer, off unless the inventory turns it on.
 
 ## The owner's decisions (2026-12-07)
@@ -275,4 +275,28 @@ demonstration host. Today they run in the post-provision smoke test and
 
 ## Licence
 
-See [LICENSE](LICENSE) for the MIT terms and copyright notice.
+[MIT](LICENSE), held by Eamonn Upperton.
+
+### Containers outside the catalogue
+
+The `other` group in `services.json` combines containers outside the configured
+project or service list. It includes the running and total counts, combined
+memory of running containers and, when the group has members, sums of the
+restart and out-of-memory counters. Membership can change between samples.
+These counters describe the current group and cannot establish how many
+events occurred since the last sample. Names and identifiers stay private.
+Older snapshots omit the total and both counters.
+The memory kill counter covers running containers only. If any running
+member lacks a readable counter the aggregate is unavailable. With no
+running members it is unmeasured.
+
+### Fully public demo hosts
+
+Set `publish.all_containers` to true only on a host whose entire inventory
+is public. Every sample adds current Compose services and standalone Docker
+containers to the configured catalogue. Replicas share one row. Stopped
+containers remain visible until removed. Configured entries retain their
+titles and host mappings. Discovered entries disappear when removed.
+Names outside the configured project and standalone names get a short
+suffix to keep links distinct. This option defaults to false. Publishing
+release identifiers is a separate choice.

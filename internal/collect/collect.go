@@ -189,7 +189,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		services.Status = snapshot.Unavailable
 		reason := "Container metadata could not be read."
 		g := snapshot.Gap(snapshot.Unavailable, "containers", "cgroup v2", reason)
-		sum.ContainersRunning, sum.AppsRunning = g, g
+		sum.ContainersRunning, sum.AppsRunning = g, snapshot.Gap(snapshot.Unavailable, "apps", "container metadata", reason)
 		services.Other.MemoryMiB = snapshot.Gap(snapshot.Unavailable, "MiB", "cgroup v2", reason)
 		for _, a := range cfg.Apps {
 			services.Apps = append(services.Apps, snapshot.App{Name: a.Name, Title: a.Title, Status: snapshot.Unavailable,
@@ -204,9 +204,8 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 				Declaration: snapshot.Declaration{Status: snapshot.NotDeclared, Reason: reason}})
 		}
 	} else {
-		appsRunning, running := appSummaries(cfg, containers, stamp, &services)
-		sum.ContainersRunning = snapshot.Measure(float64(running), "containers", "container metadata", stamp)
-		sum.AppsRunning = snapshot.Measure(float64(appsRunning), "apps", "container metadata", stamp)
+		cfg, containers = publicInventory(cfg, containers)
+		running := inventoryCounts(cfg, containers, stamp, &services, &sum)
 		series["containers_running"] = float64(running)
 	}
 
@@ -555,8 +554,9 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 	return out, nil
 }
 
-// appSummaries fills services.json from the containers and returns how many
-// allowlisted apps and containers are running.
+// appSummaries fills services.json and returns how many app groups and
+// containers are running. An explicit role limits the app count to application
+// groups. Config validation requires all groups to declare roles together.
 func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *snapshot.Services) (int, int) {
 	byService := map[string]int{}
 	for i, a := range cfg.Apps {
@@ -567,8 +567,45 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 	type acc struct {
 		running, total int
 		mem            uint64
-		memOK          bool
+		memReads       int
 		restarts, ooms uint64
+		oomReads       int
+	}
+	countContainer := func(a *acc, c host.Container) {
+		a.total++
+		a.restarts += uint64(c.Restarts)
+
+		if !c.Running {
+			return
+		}
+		a.running++
+		if c.HasOOMKills {
+			a.ooms += c.OOMKills
+			a.oomReads++
+		}
+		if c.HasMemory {
+			a.mem += c.MemoryBytes
+			a.memReads++
+		}
+	}
+	killsFor := func(a acc) snapshot.Metric {
+		if a.running == 0 {
+			return snapshot.Gap(snapshot.NotMeasured, "kills", "cgroup v2", "No running container has a current memory counter.")
+		}
+		if a.oomReads != a.running {
+			return snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", "The memory kill counter was unavailable for one or more running containers.")
+		}
+		return snapshot.Measure(float64(a.ooms), "kills", "cgroup v2", stamp)
+	}
+	memory := func(a acc, emptyReason string) snapshot.Metric {
+		if a.running == 0 {
+			return snapshot.Gap(snapshot.NotMeasured, "MiB", "cgroup v2", emptyReason)
+		}
+		if a.memReads != a.running {
+			return snapshot.Gap(snapshot.Unavailable, "MiB", "cgroup v2", "Memory could not be read for every running container.")
+		}
+		mib := math.Round(float64(a.mem)/(1<<20)*10) / 10
+		return snapshot.Measure(mib, "MiB", "cgroup v2", stamp)
 	}
 	accs := make([]acc, len(cfg.Apps))
 	mine := make([][]host.Container, len(cfg.Apps))
@@ -580,27 +617,12 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		}
 		i, ok := byService[c.Service]
 		if !ok || (cfg.ComposeProject != "" && c.Project != cfg.ComposeProject) {
-			if c.Running {
-				other.running++
-				other.mem += c.MemoryBytes
-				other.memOK = other.memOK || c.HasMemory
-			}
+			countContainer(&other, c)
 			continue
 		}
 		mine[i] = append(mine[i], c)
-		a := &accs[i]
-		a.total++
-		a.restarts += uint64(c.Restarts)
-		a.ooms += c.OOMKills
-		if c.Running {
-			a.running++
-			if c.HasMemory {
-				a.mem += c.MemoryBytes
-				a.memOK = true
-			}
-		}
+		countContainer(&accs[i], c)
 	}
-	mib := func(b uint64) float64 { return math.Round(float64(b)/(1<<20)*10) / 10 }
 	appsRunning := 0
 	for i, a := range cfg.Apps {
 		x := accs[i]
@@ -612,16 +634,14 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 			app.Status = "not running"
 		default:
 			app.Status = "running"
-			appsRunning++
+			if a.Role == "" || a.Role == config.RoleApplication {
+				appsRunning++
+			}
 		}
-		if x.memOK {
-			app.MemoryMiB = snapshot.Measure(mib(x.mem), "MiB", "cgroup v2", stamp)
-		} else {
-			app.MemoryMiB = snapshot.Gap(snapshot.Unavailable, "MiB", "cgroup v2", "No running container's memory could be read.")
-		}
+		app.MemoryMiB = memory(x, "No container in this app is running.")
 		if x.total > 0 {
 			app.Restarts = snapshot.Measure(float64(x.restarts), "restarts", "container metadata", stamp)
-			app.OOMKills = snapshot.Measure(float64(x.ooms), "kills", "cgroup v2", stamp)
+			app.OOMKills = killsFor(x)
 		} else {
 			app.Restarts = snapshot.Gap(snapshot.Unavailable, "restarts", "container metadata", "The app has no container on this host.")
 			app.OOMKills = snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", "The app has no container on this host.")
@@ -629,12 +649,14 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 		describeApp(cfg, a, mine[i], &app, stamp)
 		out.Apps = append(out.Apps, app)
 	}
+	out.Other.ContainersTotal = &other.total
 	out.Other.ContainersRunning = other.running
-	if other.memOK {
-		out.Other.MemoryMiB = snapshot.Measure(mib(other.mem), "MiB", "cgroup v2", stamp)
-	} else {
-		out.Other.MemoryMiB = snapshot.Gap(snapshot.NotMeasured, "MiB", "cgroup v2", "No other container is running.")
+	if other.total > 0 {
+		restarts := snapshot.Measure(float64(other.restarts), "restarts", "container metadata", stamp)
+		kills := killsFor(other)
+		out.Other.Restarts, out.Other.OOMKills = &restarts, &kills
 	}
+	out.Other.MemoryMiB = memory(other, "No other container is running.")
 	return appsRunning, running
 }
 
@@ -739,4 +761,15 @@ func publishedTrafficEnd(outDir string) (time.Time, bool) {
 		}
 	}
 	return end, !end.IsZero()
+}
+
+// inventoryCounts keeps private roles in the catalogue. Expose only whether
+// the running app count used those roles or counted every named group.
+func inventoryCounts(cfg *config.Config, containers []host.Container, stamp string, services *snapshot.Services, sum *snapshot.Summary) int {
+	apps, running := appSummaries(cfg, containers, stamp, services)
+	roles := len(cfg.Apps) > 0 && cfg.Apps[0].Role != ""
+	sum.ApplicationRolesUsed = &roles
+	sum.ContainersRunning = snapshot.Measure(float64(running), "containers", "container metadata", stamp)
+	sum.AppsRunning = snapshot.Measure(float64(apps), "apps", "container metadata", stamp)
+	return running
 }
