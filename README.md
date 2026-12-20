@@ -13,6 +13,8 @@ The collector is a single Go binary that uses the standard library only. It
 never talks to the Docker socket, runs no other programs and opens no network
 connection.
 
+Read the [Backbar engineering handbook](https://github.com/backbar-dev/engineering) for the shared workflow. With [Induction](https://github.com/backbar-dev/cli) installed, run `backbar guide monitor` and `backbar guide engineering`.
+
 ## What it reads
 
 | Evidence | Source on a server | Published as |
@@ -273,7 +275,7 @@ demonstration host. Today they run in the post-provision smoke test and
 
 ## Licence
 
-MIT, held by Eamonn Upperton.
+[MIT](LICENSE), held by Eamonn Upperton.
 
 ### Containers outside the catalogue
 
