@@ -365,7 +365,7 @@ type imagesRecord struct {
 
 const imagesFile = "images.json"
 
-var deployOutcomes = map[string]string{"live, probes passed": "succeeded", "recreated": "succeeded", "rolled back": "rolled back",
+var deployOutcomes = map[string]string{"live, probes passed": "succeeded", "recreated": "succeeded", "rolled back": "rolled back", "rolled back, probes failed": "rolled back",
 	"live, probes failed": "failed", "containers did not start": "failed", "the deploy did not finish": "failed"}
 
 // appUpdates also returns how many versions could not be shown.
