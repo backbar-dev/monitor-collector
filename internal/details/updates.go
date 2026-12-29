@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,6 +76,7 @@ func actor(command string, requested bool) string {
 func parseHistory(r io.Reader) ([]step, error) {
 	var out []step
 	var cur step
+	undated := false
 	command, requested := "", false
 	const layout = "2006-01-02  15:04:05"
 	flush := func() {
@@ -82,6 +84,7 @@ func parseHistory(r io.Reader) ([]step, error) {
 			cur.by = actor(command, requested)
 			out = append(out, cur)
 		}
+		undated = undated || cur.start.IsZero() && len(cur.changes) > 0
 		cur, command, requested = step{}, "", false
 	}
 	sc := bufio.NewScanner(r)
@@ -134,16 +137,40 @@ func parseHistory(r io.Reader) ([]step, error) {
 		}
 	}
 	flush()
-	return out, sc.Err()
+	if err := sc.Err(); err != nil {
+		return out, err
+	}
+	if undated {
+		return out, errors.New("a change in apt's history has no time")
+	}
+	return out, nil
 }
 
-func (s Source) historyFiles() []string {
-	files, _ := filepath.Glob(s.path("/var/log/apt/history.log*"))
-	sort.Strings(files)
-	if len(files) > maxHistoryFiles {
-		files = files[:maxHistoryFiles]
+// historyFiles are apt's history files, newest first. An error means that the
+// folder could not be read, not that there is no history.
+func (s Source) historyFiles() (files []string, more bool, err error) {
+	dir := s.path("/var/log/apt")
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
 	}
-	return files
+	if err != nil {
+		return nil, false, err
+	}
+	number := func(p string) int {
+		n, _ := strconv.Atoi(strings.Trim(strings.TrimSuffix(filepath.Base(p), ".gz"), "abcdefghijklmnopqrstuvwxyz."))
+		return n
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "history.log") {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	sort.SliceStable(files, func(i, j int) bool { return number(files[i]) < number(files[j]) })
+	if len(files) > maxHistoryFiles {
+		return files[:maxHistoryFiles], true, nil
+	}
+	return files, false, nil
 }
 
 func readHistoryFile(p string) ([]step, error) {
@@ -172,14 +199,22 @@ func (s Source) hostRuns(starts []int64, restart snapshot.RestartNeeded) snapsho
 	}
 	var steps []step
 	read := 0
-	files := s.historyFiles()
+	files, more, err := s.historyFiles()
+	if err != nil {
+		h.Status, h.Reason = snapshot.Unavailable, "apt's history could not be read."
+		return h
+	}
+	if more {
+		h.Reason = "Only the newest files of apt's history were read."
+	}
 	for _, p := range files {
 		got, err := readHistoryFile(p)
 		if err != nil {
 			h.Reason = "Part of apt's history could not be read."
-			continue
 		}
-		read++
+		if err == nil || len(got) > 0 {
+			read++
+		}
 		steps = append(steps, got...)
 	}
 	if read == 0 {
@@ -208,10 +243,6 @@ func (s Source) hostRuns(starts []int64, restart snapshot.RestartNeeded) snapsho
 		}
 		runs = append(runs, st)
 	}
-	asking := map[string]bool{}
-	for _, p := range restart.Packages {
-		asking[p] = true
-	}
 	changes := 0
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := runs[i]
@@ -222,7 +253,7 @@ func (s Source) hostRuns(starts []int64, restart snapshot.RestartNeeded) snapsho
 		changes += len(r.changes)
 		sum := sha256.Sum256([]byte(r.start.Format(time.RFC3339) + r.by))
 		u := snapshot.UpdateRun{ID: "u-" + hex.EncodeToString(sum[:8]), StartedAt: r.start.Format(time.RFC3339), By: r.by,
-			Outcome: "succeeded", Changes: r.changes, Restart: snapshot.RunRestart{State: "not needed"},
+			Outcome: "succeeded", Changes: r.changes, Restart: runRestart(r, starts, restart, s),
 			Counts: map[string]int{"upgraded": 0, "installed": 0, "removed": 0, "downgraded": 0, "reinstalled": 0}}
 		if r.end.IsZero() {
 			u.Outcome = "interrupted"
@@ -234,19 +265,33 @@ func (s Source) hostRuns(starts []int64, restart snapshot.RestartNeeded) snapsho
 		}
 		for _, c := range r.changes {
 			u.Counts[c.Action]++
-			if restart.Needed && asking[c.Package] {
-				u.Restart.State = "waiting"
-			}
-		}
-		for _, b := range starts {
-			if b > r.start.Unix() {
-				u.Restart = snapshot.RunRestart{State: "restarted", At: s.unix(b)}
-				break
-			}
 		}
 		h.Runs = append(h.Runs, u)
 	}
 	return h
+}
+
+// runRestart says whether the server has restarted since r, or waits for a
+// restart that r asked for. What cannot be known stays null.
+func runRestart(r step, starts []int64, need snapshot.RestartNeeded, s Source) snapshot.RunRestart {
+	for i, b := range starts {
+		if b > r.start.Unix() {
+			x := snapshot.RunRestart{State: snapshot.S("restarted")}
+			if i > 0 {
+				x.At = s.unix(b)
+			}
+			return x
+		}
+	}
+	if len(starts) == 0 || need.Needed == nil || (*need.Needed && need.Packages == nil) {
+		return snapshot.RunRestart{}
+	}
+	for _, c := range r.changes {
+		if slices.Contains(need.Packages, c.Package) {
+			return snapshot.RunRestart{State: snapshot.S("waiting")}
+		}
+	}
+	return snapshot.RunRestart{State: snapshot.S("not needed")}
 }
 
 // Starts is every start of the server that the collector has seen, oldest
@@ -386,7 +431,8 @@ func (s Source) UpdatesKey(starts []int64, deps *snapshot.Deployments) string {
 		io.WriteString(h, strconv.FormatInt(b, 10)+";")
 	}
 	io.WriteString(h, s.appsKey())
-	return Fingerprint(append(s.historyFiles(), s.path(rebootRequired), s.path(rebootPackages), s.record(imagesFile))...) +
+	files, _, _ := s.historyFiles()
+	return Fingerprint(append(files, s.path(rebootRequired), s.path(rebootPackages), s.record(imagesFile))...) +
 		hex.EncodeToString(h.Sum(nil)[:8])
 }
 

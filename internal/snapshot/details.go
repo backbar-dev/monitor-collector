@@ -71,9 +71,11 @@ type Machine struct {
 	DeployedCommit *string `json:"deployed_commit"`
 }
 
-// RestartNeeded says whether the server waits for a restart.
+// RestartNeeded says whether the server waits for a restart. Needed is null
+// when that could not be read, and Packages is null when a restart is needed
+// and the list of what asks for it could not be read.
 type RestartNeeded struct {
-	Needed   bool     `json:"needed"`
+	Needed   *bool    `json:"needed"`
 	Packages []string `json:"packages"`
 	Since    *string  `json:"since"`
 }
@@ -151,9 +153,11 @@ type PackageChange struct {
 	To           *string `json:"to"`
 }
 
-// RunRestart is whether an update run needed a restart, and got one.
+// RunRestart is whether an update run needed a restart, and got one. At is
+// null for a run from before the first start on record, because the server
+// may have restarted earlier than that.
 type RunRestart struct {
-	State string  `json:"state"` // not needed, waiting, restarted
+	State *string `json:"state"` // not needed, waiting, restarted, or null
 	At    *string `json:"at"`
 }
 
@@ -241,7 +245,8 @@ type FailedUnit struct {
 // Scheduled is jobs.json.
 type Scheduled struct {
 	Head
-	Jobs        []Job        `json:"jobs"`
+	Jobs []Job `json:"jobs"`
+	// FailedUnits is null when systemd could not be asked.
 	FailedUnits []FailedUnit `json:"failed_units"`
 }
 
@@ -266,9 +271,11 @@ type FindingCounts struct {
 
 // ScannedImage is one running image's scan.
 type ScannedImage struct {
-	Image           string         `json:"image"`
-	Digest          *string        `json:"digest"`
-	Apps            []string       `json:"apps"` // names of rows in services.json
+	Image  string  `json:"image"`
+	Digest *string `json:"digest"`
+	// Apps are names of rows in services.json. Both lists are null when the
+	// scan could not learn what runs the image.
+	Apps            []string       `json:"apps"`
 	Services        []string       `json:"services"`
 	Scanned         bool           `json:"scanned"`
 	Counts          *FindingCounts `json:"counts"`

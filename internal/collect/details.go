@@ -244,6 +244,8 @@ func hardening(c host.Container) *snapshot.Hardening {
 	}
 	if profileRe.MatchString(c.AppArmor) {
 		h.AppArmor = c.AppArmor
+	} else if c.AppArmor != "" {
+		h.AppArmor = "custom" // confined, by a profile whose name is not shown
 	}
 	for _, o := range c.Host.SecurityOpt {
 		if v, ok := strings.CutPrefix(strings.Replace(o, ":", "=", 1), "seccomp="); ok {

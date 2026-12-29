@@ -2,6 +2,8 @@ package details
 
 import (
 	"encoding/csv"
+	"errors"
+	"io/fs"
 	"os"
 	"regexp"
 	"sort"
@@ -37,17 +39,23 @@ var parts = []struct{ name, title, pkg string }{
 	{"openssh", "OpenSSH server", "openssh-server"},
 }
 
+// restart reads Ubuntu's two marker files. Only a marker that is not there
+// means that no restart is needed; any other error leaves it unknown.
 func (s Source) restart() snapshot.RestartNeeded {
-	r := snapshot.RestartNeeded{Packages: []string{}}
 	st, err := os.Stat(s.path(rebootRequired))
-	if err != nil {
-		return r
+	needed := err == nil
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return snapshot.RestartNeeded{Needed: &needed, Packages: []string{}}
+	case err != nil:
+		return snapshot.RestartNeeded{}
 	}
-	r.Needed, r.Since = true, snapshot.S(st.ModTime().UTC().Format(time.RFC3339))
+	r := snapshot.RestartNeeded{Needed: &needed, Since: snapshot.S(st.ModTime().UTC().Format(time.RFC3339))}
 	data, err := bounded.ReadFile(s.path(rebootPackages), 64<<10)
 	if err != nil {
 		return r
 	}
+	r.Packages = []string{}
 	seen := map[string]bool{}
 	for _, l := range strings.Fields(string(data)) {
 		if nameRe.MatchString(l) && !seen[l] && len(seen) < 100 {
@@ -136,10 +144,15 @@ func (s Source) System(started int64, caddy string) snapshot.System {
 	d := snapshot.System{Head: snapshot.NewHead(snapshot.KindSystem, s.stamp(), "operating system files and the package database"),
 		Components: []snapshot.SystemComponent{}, StartedAt: s.unix(started), Restart: s.restart()}
 	d.MeasuredAt = s.stamp()
+	if d.Restart.Needed == nil {
+		d.Miss("restart", "Whether the server needs a restart could not be read.")
+	} else if d.Restart.Packages == nil {
+		d.Miss("restart.packages", "The list of the packages that ask for a restart could not be read.")
+	}
 	if d.OS = s.os(); d.OS == nil {
 		d.Miss("os", "The operating system's name could not be read.")
 	} else if d.OS.SupportEnds == nil {
-		d.Miss("os.support_ends", "Ubuntu's table of support dates is not on this server.")
+		d.Miss("os.support_ends", "The date could not be read from Ubuntu's table of support dates.")
 	}
 	if d.StartedAt == nil {
 		d.Miss("started_at", "The kernel's start time could not be read.")
@@ -152,7 +165,10 @@ func (s Source) System(started int64, caddy string) snapshot.System {
 	}
 	installed := map[string]string{}
 	newest := ""
-	if list, err := ReadPackages(s.path(dpkgStatus)); err == nil {
+	list, _, err := ReadPackages(s.path(dpkgStatus))
+	if err != nil {
+		d.Miss("components", "The package database could not be read, so only what runs in a container is listed.")
+	} else {
 		for _, p := range list {
 			installed[p.Name] = p.Version
 			if m := kernelImageRe.FindStringSubmatch(p.Name); m != nil && (newest == "" || newerKernel(m[1], newest)) {
@@ -161,7 +177,7 @@ func (s Source) System(started int64, caddy string) snapshot.System {
 		}
 	}
 	if d.Kernel.Installed = match(kernelRe, newest); d.Kernel.Installed == nil {
-		d.Miss("kernel.installed", "The package database names no kernel.")
+		d.Miss("kernel.installed", "No kernel could be read from the package database.")
 	}
 	for _, c := range parts {
 		if m := upstreamRe.FindStringSubmatch(installed[c.pkg]); m != nil {
@@ -170,6 +186,8 @@ func (s Source) System(started int64, caddy string) snapshot.System {
 	}
 	if labelRe.MatchString(caddy) {
 		d.Components = append(d.Components, snapshot.SystemComponent{Name: "caddy", Title: "Caddy", Version: strings.TrimPrefix(caddy, "v"), Source: "image label"})
+	} else {
+		d.Miss("components.caddy", "No running Caddy container names its version.")
 	}
 	s.machine(&d)
 	var rec packageRecord
@@ -190,7 +208,9 @@ func (s Source) System(started int64, caddy string) snapshot.System {
 
 func (s Source) machine(d *snapshot.System) {
 	m := &snapshot.Machine{}
-	if data, err := bounded.ReadFile(s.SiteApplied, 128); err == nil {
+	why := "The server has not recorded which Machine release it applied."
+	data, err := bounded.ReadFile(s.SiteApplied, 128)
+	if err == nil {
 		if m.AppliedCommit = match(commitRe, strings.TrimSpace(string(data))); m.AppliedCommit != nil {
 			m.CommitURL = CommitURL(machineRepo, *m.AppliedCommit)
 			if st, err := os.Stat(s.SiteApplied); err == nil {
@@ -199,14 +219,20 @@ func (s Source) machine(d *snapshot.System) {
 		}
 	}
 	if m.AppliedCommit == nil {
-		d.Miss("machine", "The server has not recorded which Machine release it applied.")
+		if !errors.Is(err, fs.ErrNotExist) {
+			why = "The server's record of the applied Machine release could not be read."
+		}
+		d.Miss("machine", why)
 		return
 	}
 	d.Machine = m
 	var rec imagesRecord
-	if _, err := s.readRecord(imagesFile, &rec); err == nil {
-		m.Release, m.DeployedCommit = match(releaseRe, rec.Machine.Release), match(commitRe, rec.Machine.Deployed)
+	_, err = s.readRecord(imagesFile, &rec)
+	if err != nil {
+		d.Miss("machine.release", "The server's record of its Machine release could not be read.")
+		return
 	}
+	m.Release, m.DeployedCommit = match(releaseRe, rec.Machine.Release), match(commitRe, rec.Machine.Deployed)
 	if m.Release == nil {
 		d.Miss("machine.release", "The applied commit is not known to be a published Machine release.")
 	}

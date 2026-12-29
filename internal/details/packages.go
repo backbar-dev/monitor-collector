@@ -3,6 +3,8 @@ package details
 import (
 	"bufio"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"sort"
@@ -13,33 +15,41 @@ import (
 	"github.com/backbar-dev/monitor-collector/internal/sources/bounded"
 )
 
-// ReadPackages lists what dpkg has installed.
-func ReadPackages(path string) ([]snapshot.Package, error) {
+// ReadPackages lists what dpkg has installed, and counts the installed
+// packages whose entry could not be understood.
+func ReadPackages(path string) (list []snapshot.Package, unread int, err error) {
 	f, err := bounded.Open(path, MaxDpkgBytes)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer f.Close()
 	var out []snapshot.Package
 	var p snapshot.Package
 	installed := false
 	flush := func() {
-		if installed && nameRe.MatchString(p.Name) && versionRe.MatchString(p.Version) && archRe.MatchString(p.Architecture) {
+		if !installed {
+			// Removed, or only its settings are left.
+		} else if nameRe.MatchString(p.Name) && versionRe.MatchString(p.Version) && archRe.MatchString(p.Architecture) {
 			p.UpdateState = snapshot.UpdateNotChecked
 			out = append(out, p)
+		} else {
+			unread++
 		}
 		p, installed = snapshot.Package{}, false
 	}
 	r := bufio.NewReaderSize(f, 64<<10)
 	for {
 		line, isPrefix, err := r.ReadLine()
-		if err != nil {
+		if err == io.EOF {
 			break
+		}
+		if err != nil {
+			return nil, 0, err
 		}
 		if len(line) == 0 {
 			flush()
 			if len(out) > MaxPackages {
-				return nil, errors.New("too many packages")
+				return nil, 0, errors.New("too many packages")
 			}
 		} else if c := line[0]; c == 'P' || c == 'V' || c == 'A' || c == 'S' {
 			s := string(line)
@@ -59,7 +69,7 @@ func ReadPackages(path string) ([]snapshot.Package, error) {
 	}
 	flush()
 	if len(out) == 0 {
-		return nil, errors.New("dpkg's status lists no package")
+		return nil, 0, errors.New("dpkg's status lists no package")
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Name != out[j].Name {
@@ -67,7 +77,7 @@ func ReadPackages(path string) ([]snapshot.Package, error) {
 		}
 		return out[i].Architecture < out[j].Architecture
 	})
-	return out, nil
+	return out, unread, nil
 }
 
 type packageRecord struct {
@@ -102,13 +112,16 @@ func (s Source) Packages() snapshot.Packages {
 	d := snapshot.Packages{Head: snapshot.NewHead(snapshot.KindPackages, s.stamp(), "package database and apt"),
 		UpdatesStatus: snapshot.NotMeasured, Packages: []snapshot.Package{},
 		Counts: snapshot.PackageCounts{ByOrigin: map[string]int{}}}
-	list, err := ReadPackages(s.path(dpkgStatus))
+	list, unread, err := ReadPackages(s.path(dpkgStatus))
 	if err != nil {
 		d.Status, d.Reason = snapshot.Unavailable, "The package database could not be read."
 		return d
 	}
 	if st, err := os.Stat(s.path(dpkgStatus)); err == nil {
 		d.MeasuredAt = st.ModTime().UTC().Format(time.RFC3339)
+	}
+	if unread > 0 {
+		d.Miss("packages", fmt.Sprintf("%d installed packages were left out, because their entries could not be read.", unread))
 	}
 	var rec packageRecord
 	at, err := s.readRecord(packagesRecord, &rec)
@@ -134,9 +147,9 @@ func (s Source) Packages() snapshot.Packages {
 			}
 		}
 		// What apt said holds only for the version it said it of.
-		if ok && r.Version == p.Version {
+		if ok && r.Version == p.Version && (r.Update == "" || versionRe.MatchString(r.Update)) {
 			p.UpdateState = snapshot.UpdateCurrent
-			if versionRe.MatchString(r.Update) {
+			if r.Update != "" {
 				p.UpdateState = snapshot.UpdateWaiting
 				p.Update = &snapshot.PackageUpdate{Version: r.Update, Security: r.Security, Phased: r.Phased}
 				waiting++

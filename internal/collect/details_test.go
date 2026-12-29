@@ -190,7 +190,7 @@ func TestDetailsArePublished(t *testing.T) {
 	if len(sys.Components) != 2 || sys.Components[0].Version != "29.1.3" || sys.Components[1].Version != "9.6p1" {
 		t.Errorf("components: %+v", sys.Components)
 	}
-	if !sys.Restart.Needed || len(sys.Restart.Packages) != 1 || sys.Policy == nil || *sys.Policy.RestartTime != "18:30" {
+	if !*sys.Restart.Needed || len(sys.Restart.Packages) != 1 || sys.Policy == nil || *sys.Policy.RestartTime != "18:30" {
 		t.Errorf("restart and policy: %+v %+v", sys.Restart, sys.Policy)
 	}
 
@@ -214,7 +214,7 @@ func TestDetailsArePublished(t *testing.T) {
 	if person.By != "person" || person.Outcome != "failed" || person.Counts["installed"] != 2 {
 		t.Errorf("person's run: %+v", person)
 	}
-	if auto.By != "unattended-upgrades" || auto.Counts["upgraded"] != 2 || auto.Counts["removed"] != 1 || auto.Restart.State != "waiting" || *auto.FinishedAt != "2026-12-04T06:11:30Z" {
+	if auto.By != "unattended-upgrades" || auto.Counts["upgraded"] != 2 || auto.Counts["removed"] != 1 || *auto.Restart.State != "waiting" || *auto.FinishedAt != "2026-12-04T06:11:30Z" {
 		t.Errorf("automatic run: %+v", auto)
 	}
 	if machine.By != "machine" {

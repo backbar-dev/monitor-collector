@@ -95,6 +95,7 @@ func (s Source) Jobs() snapshot.Scheduled {
 		return d.Jobs[a].Unit < d.Jobs[b].Unit
 	})
 	if rec.Failed == nil {
+		d.FailedUnits = nil
 		d.Miss("failed_units", "systemd could not be asked which services have failed.")
 	} else {
 		for i, u := range *rec.Failed {
@@ -125,7 +126,7 @@ func (s Source) jobResult(j *snapshot.Job) {
 		return
 	}
 	data, err := bounded.ReadFile(filepath.Join(s.JobResults, j.Unit+".json"), timeline.MaxJobBytes)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
 	var r struct {
@@ -135,7 +136,8 @@ func (s Source) jobResult(j *snapshot.Job) {
 		LastSuccess int64  `json:"last_success"`
 		Result      string `json:"result"`
 	}
-	if json.Unmarshal(data, &r) != nil || r.Unit != j.Unit || r.LastAttempt <= 0 {
+	if err != nil || json.Unmarshal(data, &r) != nil || r.Unit != j.Unit || r.LastAttempt <= 0 {
+		j.Reason = snapshot.S("The server's record of this job could not be read.")
 		return
 	}
 	j.LastRun, j.LastFinished, j.LastSuccess = s.unix(r.LastAttempt), s.unix(r.Finished), s.unix(r.LastSuccess)

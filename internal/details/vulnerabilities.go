@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"sort"
@@ -71,13 +72,17 @@ func (s Source) Vulnerabilities() snapshot.Vulnerabilities {
 	if d.DatabaseUpdatedAt = s.unix(rec.Database); d.DatabaseUpdatedAt == nil {
 		d.Miss("database_updated_at", "The scan did not record the age of its vulnerability database.")
 	}
-	left := maxFindings
+	left, unread := maxFindings, 0
 	for _, im := range rec.Images {
 		name, _, digest, ok := SplitImage(im.Ref)
 		if !ok || len(d.Images) >= 100 {
+			unread++
 			continue
 		}
 		x := snapshot.ScannedImage{Image: name, Digest: digest, Apps: []string{}, Services: []string{}, Scanned: im.Scanned, Findings: []snapshot.Finding{}}
+		if im.Services == nil {
+			x.Services, x.Apps = nil, nil
+		}
 		for _, sv := range im.Services {
 			if serviceRe.MatchString(sv) {
 				x.Services = append(x.Services, sv)
@@ -136,6 +141,9 @@ func (s Source) Vulnerabilities() snapshot.Vulnerabilities {
 		}
 		left -= len(x.Findings)
 		d.Images = append(d.Images, x)
+	}
+	if unread > 0 {
+		d.Miss("images", fmt.Sprintf("%d images were left out, because their results could not be read.", unread))
 	}
 	return d
 }
