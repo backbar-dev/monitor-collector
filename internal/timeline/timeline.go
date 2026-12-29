@@ -192,6 +192,8 @@ func (st *State) Deploys(deps *snapshot.Deployments, now time.Time) {
 			e.Outcome, e.Reason = Failed, "The new release went live, but a site did not answer its checks."
 		case "containers did not start":
 			e.Outcome, e.Reason = Failed, "The new release's containers did not start."
+		case "the deploy did not finish":
+			e.Outcome, e.Reason = Failed, "The new release went live, but a step of the deploy failed."
 		}
 		if d.Release != nil {
 			e.Release, e.Ref = *d.Release, *d.Release
