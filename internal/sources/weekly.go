@@ -59,6 +59,9 @@ func weekly(path, suite, targetClass, tool string, report any, now time.Time) (*
 	return run, nil
 }
 
+// worse orders the results of two containers of one service.
+var worse = map[string]int{snapshot.Pass: 0, snapshot.NotChecked: 1, snapshot.AcceptedException: 2, snapshot.Error: 3, snapshot.Fail: 4}
+
 // ParseContainerPolicy reads the scaffold's check of each running container.
 // service names a container, or gives "" for one that this server does not
 // name. Its checks are still listed, without the name.
@@ -95,16 +98,21 @@ func ParseContainerPolicy(path, targetClass string, texts *snapshot.CheckCatalog
 			switch report.Containers[c][k] {
 			case "PASS":
 				row.Result = snapshot.Pass
-			case "WARN", "EXCEPTED":
+			case "WARN":
 				row.Result = snapshot.Fail
+			case "EXCEPTED":
+				row.Result, row.Underlying = snapshot.AcceptedException, snapshot.Fail
+				row.Exception = &snapshot.Exception{Register: "audit-exceptions", Title: "Accepted for this container in the server's own settings"}
+			case "NOT CHECKED":
+				row.Result = snapshot.NotChecked
 			}
 			if describe(texts, &row) {
 				continue
 			}
 			// Two containers of one service are one row, and the worse counts.
 			if i, twice := at[name+"/"+k]; twice {
-				if run.Results[i].Result == snapshot.Pass {
-					run.Results[i].Result = row.Result
+				if worse[row.Result] > worse[run.Results[i].Result] {
+					run.Results[i] = row
 				}
 				continue
 			}

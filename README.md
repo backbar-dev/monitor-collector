@@ -353,7 +353,21 @@ one snapshot to the next. Their `source.notice` has to be shown with them. The
 rules that Machine leaves out of the scan are listed there under `left_out` with
 the reason. They were not checked, so they have no result and are in no count.
 The texts explain paths and settings, so of the leak check only the server's own
-names and addresses apply to them; a file that names one is held back.
+names and addresses apply to them; a file that names one is held back. A name of
+letters alone, such as an account called `web`, does not count there, because the
+public text has that word on every server.
+
+Some checks are met only with one of Machine's settings. The release's text then
+has `needs` and `when_off`, and `settings` in the configuration says whether the
+setting is on. The published file has neither field: `met_by` is `switched off`
+where it is off, and null where the configuration does not say.
+
+`change` compares a result by its `service` and its `id`, and each of its rows
+has the `service` in the form that `results[]` has it. A check that moves to
+`left_out` is not listed as removed.
+
+A container's check that the server's owner accepts is an `accepted_exception`,
+and one that could not be carried out is `not_checked`.
 
 An app's `purpose`, `backup` and `identity` are the words of the server's
 inventory. `applies` is null when the inventory does not say.

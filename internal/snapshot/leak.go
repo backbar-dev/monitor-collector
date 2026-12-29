@@ -70,14 +70,25 @@ func (g Guard) Check(encoded []byte) error {
 // Names is Check for a suite's catalogue: only this server's own names and
 // addresses count. The texts come with a public release and explain paths,
 // password rules and the names of SSH methods, so the shapes that Check looks
-// for are in them on purpose, and the same on every server.
+// for are in them on purpose, and the same on every server. For the same reason
+// a name that is an ordinary word does not count, such as an account called web
+// or backup: the text has that word whether the server has the account or not.
 func (g Guard) Names(encoded []byte) error {
 	var v any
 	if err := json.Unmarshal(encoded, &v); err != nil {
 		return fmt.Errorf("leak check: not JSON: %w", err)
 	}
-	return Guard{Literals: g.Literals, namesOnly: true}.walk(v, "$", "")
+	var own []string
+	for _, l := range g.Literals {
+		if !wordRe.MatchString(strings.TrimSpace(l)) {
+			own = append(own, l)
+		}
+	}
+	return Guard{Literals: own, namesOnly: true}.walk(v, "$", "")
 }
+
+// wordRe is a name of letters alone.
+var wordRe = regexp.MustCompile(`^[A-Za-z]+$`)
 
 // Text reports whether one free-text value may be published under key.
 func (g Guard) Text(key, s string) bool { return g.str(s, key, key) == nil }

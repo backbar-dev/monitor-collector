@@ -42,6 +42,11 @@ func LoadCatalogue(dir, suite string) (*snapshot.CheckCatalogue, error) {
 	if c.Source.Licence == "" || c.Source.Notice == "" {
 		return nil, fmt.Errorf("%w: the texts of %s have no licence notice", ErrMalformed, suite)
 	}
+	for id, t := range c.Checks {
+		if (t.Needs == "") != (t.WhenOff == "") {
+			return nil, fmt.Errorf("%w: %s names a setting without its text, or a text without its setting", ErrMalformed, id)
+		}
+	}
 	for _, l := range c.LeftOut {
 		if _, both := c.Checks[l.ID]; both || l.Reason == "" {
 			return nil, fmt.Errorf("%w: %s is left out and checked, or has no reason", ErrMalformed, l.ID)

@@ -88,7 +88,8 @@ var Catalogue = []Suite{
 		"ssh-audit looks at every method that the server's SSH port offers, and says which of them are weak.",
 		&snapshot.Repeat{Text: "Anyone can run ssh-audit on a server with SSH.", Command: "ssh-audit localhost", URL: "https://github.com/jtesta/ssh-audit"},
 		"The weekly host audit is not switched on for this server, or it has not run yet."},
-	{"gateway", "Authentication (Interlock)", 8 * 24 * time.Hour,
+	// The tests belong to one commit, and stay true for as long as it runs.
+	{"gateway", "Authentication (Interlock)", 0,
 		"These tests sign in to the gateway and try to pass it without the right role.",
 		nil,
 		"The automatic checks of the server's repository run these tests on a copy of the gateway, never on the running server."},
@@ -501,7 +502,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		if cfg.Publish.Details {
 			e.Catalogue, e.NextDue = texts.publish(b, reuse, s.ID), due(next, s.ID)
 		}
-		e.Change = arch.Change(s.ID, runs)
+		e.Change = cleanChange(arch.Change(s.ID, runs, func() *snapshot.CheckCatalogue { return texts.get(s.ID) }), det.Guard)
 		for i, r := range runs {
 			ref := snapshot.RunRef{RunID: r.RunID, Completed: r.Completed, Outcome: r.Outcome, Counts: r.Counts,
 				Superseded: i > 0, Path: "assurance/" + s.ID + "/" + r.RunID + ".json"}
@@ -528,7 +529,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		} else {
 			e.Reason = whyNoRun(s.ID, e.LastAttempt, s.Reason, det, next, timers)
 			if s.ID == gatewaySuite && e.LastAttempt != nil && e.LastAttempt.Outcome == "collected" {
-				e.Reason = "This server runs another version of the gateway than the one whose test results it holds."
+				e.Reason = whyNoGatewayRun(containers)
 			}
 		}
 		index.Suites = append(index.Suites, e)

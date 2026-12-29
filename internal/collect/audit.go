@@ -27,14 +27,15 @@ const gatewaySuite = "gateway"
 // catalogues reads each suite's texts from the release at most once, and only
 // when something needs them.
 type catalogues struct {
-	dir  string
-	read map[string]*snapshot.CheckCatalogue
+	dir      string
+	settings map[string]bool
+	read     map[string]*snapshot.CheckCatalogue
 }
 
 func newCatalogues(cfg *config.Config) *catalogues {
 	c := &catalogues{read: map[string]*snapshot.CheckCatalogue{}}
 	if cfg.Publish.Details {
-		c.dir = cfg.Sources.Catalogue
+		c.dir, c.settings = cfg.Sources.Catalogue, cfg.Settings
 	}
 	return c
 }
@@ -65,6 +66,25 @@ func (c *catalogues) get(suite string) *snapshot.CheckCatalogue {
 	return c.read[suite]
 }
 
+// here is what holds on this server: a check that Machine meets only with a
+// setting says that the setting is off, where it is. When this server's
+// configuration does not say, nothing is claimed.
+func (c *catalogues) here(all map[string]snapshot.CheckText) map[string]snapshot.CheckText {
+	out := make(map[string]snapshot.CheckText, len(all))
+	for id, t := range all {
+		if t.Needs != "" {
+			if on, known := c.settings[t.Needs]; !known {
+				t.MetBy, t.MetByText = nil, nil
+			} else if !on {
+				t.MetBy, t.MetByText = snapshot.S(snapshot.SwitchedOff), snapshot.S(t.WhenOff)
+			}
+		}
+		t.Needs, t.WhenOff = "", ""
+		out[id] = t
+	}
+	return out
+}
+
 // publish adds the suite's texts and returns their path, or "".
 func (c *catalogues) publish(b *snapshot.Builder, r *reuse, suite string) string {
 	if !c.has(suite) {
@@ -79,6 +99,7 @@ func (c *catalogues) publish(b *snapshot.Builder, r *reuse, suite string) string
 		}
 		x := *t
 		x.Schema, x.Kind = snapshot.Schema, snapshot.KindCatalogue
+		x.Checks = c.here(t.Checks)
 		if err := b.AddKeyed(rel, key, &x); err != nil {
 			fmt.Fprintf(os.Stderr, "monitor-collector: %v\n", err)
 			return ""
@@ -117,6 +138,40 @@ func gatewayCommit(cs []host.Container) string {
 		}
 	}
 	return ""
+}
+
+// whyNoGatewayRun says why the stored tests are not shown.
+func whyNoGatewayRun(cs []host.Container) string {
+	for _, c := range cs {
+		if c.Service == "auth" && c.Running {
+			if gatewayCommit(cs) == "" {
+				return "The gateway that runs on this server does not say which version it is, so the stored test results cannot be matched to it."
+			}
+			return "This server runs another version of the gateway than the one whose test results it holds."
+		}
+	}
+	return "The gateway is not running on this server at the moment, so its test results are not shown."
+}
+
+// cleanChange is the difference between two runs as it may be published: a
+// name that the leak check refuses is replaced, as cleanDetails does in a run.
+func cleanChange(c *snapshot.Change, g snapshot.Guard) *snapshot.Change {
+	clean := func(list []snapshot.ResultRef) []snapshot.ResultRef {
+		out := make([]snapshot.ResultRef, len(list))
+		for i, r := range list {
+			if !g.Text("title", r.Title) {
+				r.Title = "Check " + r.ID
+			}
+			if r.Service != "" && !g.Text("service", r.Service) {
+				r.Service = "another container"
+			}
+			out[i] = r
+		}
+		return out
+	}
+	x := *c
+	x.Changed, x.Added, x.Removed = clean(c.Changed), clean(c.Added), clean(c.Removed)
+	return &x
 }
 
 // whyNoRun says why a suite has nothing to show, and when it runs next.

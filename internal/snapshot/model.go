@@ -513,6 +513,10 @@ type CatalogueSource struct {
 	URL     string `json:"url"`
 }
 
+// SwitchedOff is the met_by of a check that Machine meets only with a setting
+// that is off on this server.
+const SwitchedOff = "switched off"
+
 // CheckText explains one check.
 type CheckText struct {
 	Title     string  `json:"title"`
@@ -523,6 +527,11 @@ type CheckText struct {
 	Fix       *string `json:"fix"`
 	MetBy     *string `json:"met_by"`
 	MetByText *string `json:"met_by_text"`
+	// Needs names the setting without which Machine does not do this, and
+	// WhenOff says so. The collector puts what holds on this server into MetBy
+	// and MetByText, and publishes neither of the two.
+	Needs   string `json:"needs,omitempty"`
+	WhenOff string `json:"when_off,omitempty"`
 }
 
 // LeftOut is a check that Machine takes out of the audit, with the reason.

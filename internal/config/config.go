@@ -179,9 +179,12 @@ type Config struct {
 	// GenericAccounts are the scaffold's role accounts (deploy, admin),
 	// named in its public documentation, which the leak check allows.
 	GenericAccounts []string `json:"generic_accounts"`
-	Sources         Sources  `json:"sources"`
-	Publish         Publish  `json:"publish"`
-	Traffic         Traffic  `json:"traffic"`
+	// Settings says which of Machine's own settings are on here, for the
+	// checks whose texts depend on one.
+	Settings map[string]bool `json:"settings,omitempty"`
+	Sources  Sources         `json:"sources"`
+	Publish  Publish         `json:"publish"`
+	Traffic  Traffic         `json:"traffic"`
 }
 
 var (

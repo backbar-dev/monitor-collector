@@ -129,9 +129,9 @@ func (a *Archive) Entries(suite string, now time.Time) []Entry {
 }
 
 // Change is the difference between a suite's two newest runs.
-func (a *Archive) Change(suite string, list []Entry) *snapshot.Change {
+func (a *Archive) Change(suite string, list []Entry, texts func() *snapshot.CheckCatalogue) *snapshot.Change {
 	if len(list) == 0 {
-		return snapshot.Compare(nil, nil)
+		return snapshot.Compare(nil, nil, nil)
 	}
 	from := ""
 	if len(list) > 1 {
@@ -145,7 +145,7 @@ func (a *Archive) Change(suite string, list []Entry) *snapshot.Change {
 	if from != "" {
 		prev = a.Run(suite, from)
 	}
-	e.Change, e.ChangeFrom = snapshot.Compare(prev, a.Run(suite, e.RunID)), from
+	e.Change, e.ChangeFrom = snapshot.Compare(prev, a.Run(suite, e.RunID), texts), from
 	a.entries[e.RunID], a.changed = e, true
 	return e.Change
 }

@@ -2,6 +2,7 @@ package collect
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,13 +149,13 @@ func TestTextsThatNameThisServerAreHeldBack(t *testing.T) {
 	cfg := auditConfig(t)
 	p := filepath.Join(cfg.Sources.Catalogue, "ssh.json")
 	data, _ := os.ReadFile(p)
-	if err := os.WriteFile(filepath.Join(cfg.Sources.HostRoot, "etc/passwd"), []byte("x:x:1500:1500::/home/x:/bin/sh\nmargaret:x:1501:1501::/home/m:/bin/sh\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.Sources.HostRoot, "etc/passwd"), []byte("x:x:1500:1500::/home/x:/bin/sh\nmargaret7:x:1501:1501::/home/m:/bin/sh\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), "Every ") {
 		t.Fatal("the text changed")
 	}
-	if err := os.WriteFile(p, []byte(strings.Replace(string(data), "Every ", "Margaret and every ", 1)), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte(strings.Replace(string(data), "Every ", "Margaret7 and every ", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	all := suites(t, run(t, cfg, auditTime.Add(time.Hour)))
@@ -207,7 +208,7 @@ func TestTheGatewaysChecksCountOnlyForTheCommitThatRuns(t *testing.T) {
 	cfg := detailConfig(t, auditTime)
 	cfg.Sources.GatewayChecks = p
 	s := suites(t, run(t, cfg, auditTime.Add(time.Hour)))["gateway"]
-	if s.LastSuccess != nil || len(s.Runs) != 0 || !strings.Contains(s.Reason, "another version") {
+	if s.LastSuccess != nil || len(s.Runs) != 0 || !strings.Contains(s.Reason, "not running") {
 		t.Errorf("%+v", s)
 	}
 	c := host.Container{Service: "auth", Running: true, Source: "https://github.com/backbar-dev/interlock", Revision: "45173e372a3f7e4aff4bc57e373e6fc62e4700f3"}
@@ -258,5 +259,172 @@ func TestTextsWithoutALicenceNoticeAreRefused(t *testing.T) {
 	all := suites(t, run(t, cfg, auditTime.Add(time.Hour)))
 	if all["ssh"].Catalogue != "" || all["ssh"].LastSuccess == nil || all["container-policy"].Catalogue == "" {
 		t.Errorf("%+v", all["ssh"])
+	}
+}
+
+// An account whose name is an ordinary word does not hold the texts back.
+func TestAnAccountCalledWebDoesNotHoldTheTextsBack(t *testing.T) {
+	cfg := auditConfig(t)
+	p := filepath.Join(cfg.Sources.Catalogue, "ssh.json")
+	data, _ := os.ReadFile(p)
+	for path, text := range map[string]string{
+		filepath.Join(cfg.Sources.HostRoot, "etc/passwd"): "web:x:1501:1501::/home/w:/bin/sh\n",
+		p: strings.Replace(string(data), "Every ", "On the web, every ", 1),
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := suites(t, run(t, cfg, auditTime.Add(time.Hour)))["ssh"]; s.Catalogue == "" {
+		t.Errorf("%+v", s)
+	}
+}
+
+func policyRun(id string, results ...snapshot.Result) *snapshot.Run {
+	return &snapshot.Run{RunID: id, Results: results}
+}
+
+func TestTwoEqualRunsOfSeveralServicesDoNotDiffer(t *testing.T) {
+	r := func(service, id, result string) snapshot.Result {
+		return snapshot.Result{ID: id, Title: id, Service: service, Result: result}
+	}
+	old := []snapshot.Result{r("web", "read_only", snapshot.Pass), r("web", "non_root", snapshot.Pass),
+		r("db", "read_only", snapshot.Fail), r("db", "non_root", snapshot.Pass)}
+	c := snapshot.Compare(policyRun("a", old...), policyRun("b", old...), nil)
+	if len(c.Changed)+len(c.Added)+len(c.Removed) != 0 {
+		t.Errorf("two equal runs differ: %+v", c)
+	}
+	c = snapshot.Compare(policyRun("a", old...), policyRun("b", r("web", "read_only", snapshot.Pass), r("web", "non_root", snapshot.Pass),
+		r("db", "read_only", snapshot.Pass), r("mail", "non_root", snapshot.Pass)), nil)
+	if len(c.Changed) != 1 || c.Changed[0].Service != "db" || c.Changed[0].Was != snapshot.Fail ||
+		len(c.Added) != 1 || c.Added[0].Service != "mail" || len(c.Removed) != 1 || c.Removed[0].Service != "db" {
+		t.Errorf("%+v", c)
+	}
+}
+
+// The same rule passes for one app and fails for another in both runs, so
+// nothing differs. Then the second app is corrected, which is one change. Each
+// row names the service as the results do.
+func TestOneAppsCorrectionIsOneChange(t *testing.T) {
+	r := func(service, result string) snapshot.Result {
+		return snapshot.Result{ID: "read_only", Title: "t", Service: service, Result: result}
+	}
+	first := policyRun("a", r("bookings", snapshot.Pass), r("register", snapshot.Fail))
+	if c := snapshot.Compare(first, policyRun("b", first.Results...), nil); len(c.Changed)+len(c.Added)+len(c.Removed) != 0 {
+		t.Errorf("%+v", c)
+	}
+	c := snapshot.Compare(first, policyRun("c", r("bookings", snapshot.Pass), r("register", snapshot.Pass)), nil)
+	data, _ := json.Marshal(c)
+	want := `"changed":[{"id":"read_only","service":"register","title":"t","was":"fail","now":"pass"}],"added":[],"removed":[]`
+	if !strings.Contains(string(data), want) {
+		t.Errorf("%s", data)
+	}
+}
+
+// The whole way: the same audit a week later has nothing new to show.
+func TestTheSameAuditAWeekLaterShowsNoChange(t *testing.T) {
+	cfg := auditConfig(t)
+	run(t, cfg, auditTime.Add(time.Hour))
+	p := filepath.Join(cfg.Sources.HostAudit, "container-policy.json")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	week := 7 * 24 * time.Hour
+	doc["start"], doc["end"] = doc["start"].(float64)+week.Seconds(), doc["end"].(float64)+week.Seconds()
+	data, _ = json.Marshal(doc)
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := suites(t, run(t, cfg, auditTime.Add(week+time.Hour)))["container-policy"]
+	if len(s.Runs) != 2 || s.Change.SinceRunID == nil || len(s.Change.Changed)+len(s.Change.Added)+len(s.Change.Removed) != 0 {
+		t.Errorf("%d runs, %d changed, %d added, %d removed", len(s.Runs), len(s.Change.Changed), len(s.Change.Added), len(s.Change.Removed))
+	}
+}
+
+func TestARuleThatTheTextsListAsLeftOutWasNotRemoved(t *testing.T) {
+	texts := func() *snapshot.CheckCatalogue {
+		return &snapshot.CheckCatalogue{LeftOut: []snapshot.LeftOut{{ID: "x", Reason: "r"}}}
+	}
+	prev := policyRun("a", snapshot.Result{ID: "x", Result: snapshot.AcceptedException}, snapshot.Result{ID: "y", Result: snapshot.Pass})
+	c := snapshot.Compare(prev, policyRun("b"), texts)
+	if len(c.Removed) != 1 || c.Removed[0].ID != "y" {
+		t.Errorf("%+v", c.Removed)
+	}
+}
+
+func TestANameInTheComparisonIsCheckedToo(t *testing.T) {
+	c := cleanChange(&snapshot.Change{Added: []snapshot.ResultRef{{ID: "a", Title: "a", Service: "margaret7"}}},
+		snapshot.Guard{Literals: []string{"margaret7"}})
+	if c.Added[0].Service != "another container" {
+		t.Errorf("%+v", c.Added)
+	}
+}
+
+func TestExceptionsAndUnreadChecksOfAContainer(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "container-policy.json")
+	end := auditTime.Unix()
+	text := fmt.Sprintf(`{"schema":"backbar.host-audit/1","start":%d,"end":%d,"report":{"containers":{
+"deploy-web-1":{"read_only":"EXCEPTED","processes_confined":"NOT CHECKED","non_root":"PASS"},
+"deploy-web-2":{"read_only":"PASS","processes_confined":"PASS","non_root":"WARN"}}}}`, end-5, end)
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := sources.ParseContainerPolicy(p, "live demo host", nil, func(string) string { return "web" }, auditTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Counts != (snapshot.Counts{Fail: 1, NotChecked: 1, AcceptedException: 1}) {
+		t.Errorf("%+v", r.Counts)
+	}
+	for _, x := range r.Results {
+		if x.ID == "read_only" && (x.Underlying != snapshot.Fail || x.Exception == nil) {
+			t.Errorf("%+v", x)
+		}
+	}
+}
+
+func TestTheGatewaysTestsDoNotGrowOld(t *testing.T) {
+	for _, s := range Catalogue {
+		if (s.Every == 0) != (s.ID == gatewaySuite) {
+			t.Errorf("%s is due every %s", s.ID, s.Every)
+		}
+	}
+}
+
+func TestWhyTheGatewaysTestsAreNotShown(t *testing.T) {
+	c := host.Container{Service: "auth", Running: true, Source: "https://github.com/backbar-dev/interlock", Revision: "45173e372a3f7e4aff4bc57e373e6fc62e4700f3"}
+	stopped, silent := c, c
+	stopped.Running, silent.Revision = false, ""
+	for want, cs := range map[string][]host.Container{"not running": {stopped}, "does not say": {silent}, "another version": {c}} {
+		if got := whyNoGatewayRun(cs); !strings.Contains(got, want) {
+			t.Errorf("%s: %s", want, got)
+		}
+	}
+}
+
+// A check that Machine meets only with a setting says what holds here.
+func TestTheTextsSayWhenASettingIsOff(t *testing.T) {
+	texts := map[string]snapshot.CheckText{
+		"a": {MetBy: snapshot.S("machine"), MetByText: snapshot.S("With the setting."), Needs: "audit", WhenOff: "It is off."},
+		"b": {MetBy: snapshot.S("machine"), MetByText: snapshot.S("Always.")}}
+	for _, x := range []struct {
+		settings map[string]bool
+		by, text string
+	}{{map[string]bool{"audit": false}, snapshot.SwitchedOff, "It is off."}, {map[string]bool{"audit": true}, "machine", "With the setting."}} {
+		got := (&catalogues{settings: x.settings}).here(texts)
+		if *got["a"].MetBy != x.by || *got["a"].MetByText != x.text || got["a"].Needs != "" || got["a"].WhenOff != "" || *got["b"].MetBy != "machine" {
+			t.Errorf("%v: %s %s", x.settings, *got["a"].MetBy, *got["a"].MetByText)
+		}
+	}
+	if got := (&catalogues{}).here(texts); got["a"].MetBy != nil || got["a"].MetByText != nil || got["b"].MetBy == nil {
+		t.Errorf("without a word about the setting: %+v", got["a"])
+	}
+	if texts["a"].Needs == "" {
+		t.Error("the texts that were read are changed")
 	}
 }
