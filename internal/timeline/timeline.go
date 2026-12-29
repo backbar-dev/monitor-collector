@@ -188,6 +188,8 @@ func (st *State) Deploys(deps *snapshot.Deployments, now time.Time) {
 			e.Outcome = Succeeded
 		case "rolled back":
 			e.Outcome, e.Reason = RolledBack, "The new release did not pass its checks, so the previous release was restored."
+		case "rolled back, probes failed":
+			e.Outcome, e.Reason = RolledBack, "The previous release was restored, but a site did not answer its checks then either."
 		case "live, probes failed":
 			e.Outcome, e.Reason = Failed, "The new release went live, but a site did not answer its checks."
 		case "containers did not start":

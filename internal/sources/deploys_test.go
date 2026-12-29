@@ -73,3 +73,89 @@ func rel(c byte) string {
 	}
 	return string(b)
 }
+
+// A deploy whose record cannot be read is never shown by what the log says of
+// an earlier step, and old records do not crowd out the newest.
+func TestARecordThatCannotBeReadHidesNoFailure(t *testing.T) {
+	files, _ := filepath.Glob("../../testdata/deploy-records/external/journal/*.json")
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r deployRecord
+	if err := json.Unmarshal(data, &r); err != nil {
+		t.Fatal(err)
+	}
+	at := r.Started.Truncate(time.Second)
+	name := filepath.Base(files[0])
+	outcome := func(prepare func(journal string)) string {
+		dir := t.TempDir()
+		journal := filepath.Join(dir, "journal")
+		_ = os.Mkdir(journal, 0o755)
+		prepare(journal)
+		history, log := filepath.Join(dir, "history"), filepath.Join(dir, "log.json")
+		_ = os.WriteFile(history, []byte(at.Format(time.RFC3339)+" /opt/deploy-releases/"+r.NewHead+"\n"), 0o600)
+		_ = os.WriteFile(log, []byte(logLine(at.Add(time.Second), "vps-deploy-probes: 4 site(s) answered as their access rules declare.")), 0o600)
+		d, err := ParseDeployments(history, log, false, r.Updated)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Deployments[0].Outcome != "live, probes passed" && d.Deployments[0].SitesAnswered != nil {
+			t.Error("sites answered without a success")
+		}
+		return d.Deployments[0].Outcome
+	}
+	write := func(journal, name, text string) { _ = os.WriteFile(filepath.Join(journal, name), []byte(text), 0o600) }
+	stamp := func(at time.Time) string { return at.UTC().Format("20060102T150405Z") + "-0a1b2c3d.json" }
+	many := func(journal string, from time.Time) {
+		for i := range maxDeployRecords + 10 {
+			write(journal, stamp(from.Add(time.Duration(i)*time.Minute)), `{"state":"skipped","started":"`+from.Add(time.Duration(i)*time.Minute).Format(time.RFC3339)+`"}`)
+		}
+	}
+	for what, x := range map[string]struct {
+		prepare func(string)
+		want    string
+	}{
+		"no records":                             {func(string) {}, "live, probes passed"},
+		"cut short":                              {func(j string) { write(j, name, string(data[:len(data)/2])) }, "outcome not recorded"},
+		"empty":                                  {func(j string) { write(j, name, "") }, "outcome not recorded"},
+		"not a record":                           {func(j string) { write(j, name, "{}") }, "outcome not recorded"},
+		"a folder":                               {func(j string) { _ = os.Mkdir(filepath.Join(j, name), 0o755) }, "outcome not recorded"},
+		"an older one is damaged":                {func(j string) { write(j, name, string(data)); write(j, stamp(at.Add(-time.Hour)), "{") }, "live, probes failed"},
+		"a later one is damaged":                 {func(j string) { write(j, name, string(data)); write(j, stamp(at.Add(time.Hour)), "{") }, "live, probes failed"},
+		"many older ones":                        {func(j string) { write(j, name, string(data)); many(j, at.Add(-30*24*time.Hour)) }, "live, probes failed"},
+		"so many later ones that it is not read": {func(j string) { write(j, name, string(data)); many(j, at.Add(time.Hour)) }, "outcome not recorded"},
+	} {
+		if got := outcome(x.prepare); got != x.want {
+			t.Errorf("%s: %q, want %q", what, got, x.want)
+		}
+	}
+}
+
+// Without a record, the log alone says how a rollback ended.
+func TestARollbackInTheLogSaysHowItEnded(t *testing.T) {
+	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	h := tmp(t, "history", "2026-12-06T10:00:00Z /opt/deploy-releases/"+rel('b')+"\n")
+	failed := "vps-deploy-probes: 1 probe(s) failed:"
+	back := "vps-deployd: Deploy probes failed; the deploy changed no hook and no data the previous release cannot read; rolling back to the previous release aaaaaaa."
+	good := "vps-deploy-probes: 4 site(s) answered as their access rules declare."
+	for _, x := range []struct {
+		want  string
+		lines []string
+	}{
+		{"rolled back", []string{failed, back, good}},
+		{"rolled back, probes failed", []string{failed, back, failed}},
+		{"the deploy did not finish", []string{failed, back, "vps-deployd: the rollback to aaaaaaa did not come up."}},
+		{"the deploy did not finish", []string{failed, back, "vps-deployd: the switch back to aaaaaaa failed; bbbbbbb is still live."}},
+		{"outcome not recorded", []string{failed}},
+	} {
+		log := ""
+		for i, l := range x.lines {
+			log += logLine(at.Add(time.Duration(i+1)*time.Second), l)
+		}
+		d, err := ParseDeployments(h, tmp(t, "log", log), false, at.Add(time.Hour))
+		if err != nil || d.Deployments[0].Outcome != x.want || d.Deployments[0].SitesAnswered != nil {
+			t.Errorf("%q: %+v %v", x.lines, d.Deployments[0], err)
+		}
+	}
+}

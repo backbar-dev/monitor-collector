@@ -102,3 +102,13 @@ func TestIdentityIsUnknownWithAReason(t *testing.T) {
 		}
 	}
 }
+
+// Until its first health check has finished, an app has had no chance to
+// report the mode.
+func TestAStartingAppHasNotReportedYet(t *testing.T) {
+	h := healthOf(t, 0, func(_, row map[string]any) { row["health"], row["identity"], row["identity_at"] = "starting", nil, nil },
+		host.Container{ID: cid, StartedAt: begun, Running: true})
+	if h.Status != "starting" || h.Identity != "" || h.IdentityReason != "The app's first health check has not finished yet." {
+		t.Errorf("%+v", h)
+	}
+}
