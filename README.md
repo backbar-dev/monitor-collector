@@ -346,7 +346,9 @@ apt's command lines and the account that asked for a change are never
 published; only who made the change is worked out from them:
 `unattended-upgrades`, `machine`, `person` or `unknown`. A version may look
 like an IPv4 address (1.2.3.4), so the leak check accepts one in the version
-fields alone, when the whole value is a version. The server's own addresses are refused there too. A
+and image tag fields alone, when the whole value is a version. The server's
+own addresses, read from the first process's network files, are refused there
+too. A
 file that fails the check is replaced by one that says so, and the rest of
 the snapshot is published.
 

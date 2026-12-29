@@ -113,7 +113,9 @@ End-Date: 2026-12-05  01:00:10
 	}
 	put(t, root, "run/reboot-required", "")
 	put(t, root, "run/reboot-required.pkgs", "fourpart\nfourpart\n")
+	put(t, root, "etc/passwd", "fixtureuser:x:1001:1001::/home/fixtureuser:/bin/bash\n")
 	putRecord(t, root, "packages.json", now.Add(-time.Hour), map[string]any{
+		"checked": now.Add(-5 * time.Hour).Unix(),
 		"packages": map[string]any{
 			"openssh-server:amd64": map[string]any{"version": "1:9.6p1-3ubuntu13.8", "origin": "Ubuntu", "update": "1:9.6p1-3ubuntu13.9", "security": true},
 			"docker-ce:amd64":      map[string]any{"version": "5:29.1.3-1~ubuntu.24.04~noble", "origin": "Docker"},
@@ -125,7 +127,7 @@ End-Date: 2026-12-05  01:00:10
 			map[string]any{"timer": "backup.timer", "unit": "backup.service", "last": now.Add(-time.Hour).Unix(), "next": now.Add(time.Hour).Unix()},
 			map[string]any{"timer": "fstrim.timer", "unit": "fstrim.service", "last": 0, "next": now.Add(time.Hour).Unix()},
 		},
-		"failed": []string{"backup.service", "user@fixtureuser.service"}, "bans": map[string]any{"now": 3, "total": 40}})
+		"failed": []string{"backup.service", "ssh@7-203.0.113.9:22-198.51.100.7:5555.service", "user@fixtureuser.service"}, "bans": map[string]any{"now": 3, "total": 40}})
 	side := func(d, commit string) map[string]any {
 		return map[string]any{"digest": "sha256:" + strings.Repeat(d, 64), "version": "v1.2.3", "commit": commit, "source": "https://github.com/backbar-dev/monitor"}
 	}
@@ -155,6 +157,7 @@ func detailConfig(t *testing.T, now time.Time) *config.Config {
 	cfg.Publish.Details = true
 	cfg.Sources.HostRoot = hostRoot(t, now)
 	cfg.Sources.LiveState = ""
+	cfg.Sources.PasswdFile = filepath.Join(cfg.Sources.HostRoot, "etc/passwd")
 	return cfg
 }
 
@@ -196,6 +199,9 @@ func TestDetailsArePublished(t *testing.T) {
 
 	var pk snapshot.Packages
 	readJSON(t, filepath.Join(out, "packages.json"), &pk)
+	if pk.UpdatesCheckedAt == nil || *pk.UpdatesCheckedAt != "2026-12-06T07:00:00Z" {
+		t.Errorf("the time is that of the last complete check, not of the record: %v", pk.UpdatesCheckedAt)
+	}
 	if pk.Counts.Installed != 5 || *pk.Counts.UpdatesWaiting != 1 || *pk.Counts.SecurityUpdatesWaiting != 1 || pk.Counts.NotChecked != 3 {
 		t.Errorf("counts: %+v", pk.Counts)
 	}
@@ -242,7 +248,7 @@ func TestDetailsArePublished(t *testing.T) {
 
 	var sum snapshot.Summary
 	readJSON(t, filepath.Join(out, "summary.json"), &sum)
-	if sum.FailedUnits == nil || *sum.FailedUnits.Value != 2 || *sum.SSHBannedNow.Value != 3 {
+	if sum.FailedUnits == nil || *sum.FailedUnits.Value != 3 || *sum.SSHBannedNow.Value != 3 {
 		t.Errorf("figures: %+v %+v", sum.FailedUnits, sum.SSHBannedNow)
 	}
 
@@ -278,7 +284,7 @@ func TestDetailsArePublished(t *testing.T) {
 	}
 
 	// Nothing private from the server's files, in any file.
-	private := []string{"fixtureuser", "fixture-secret-argument", "192.0.2.", "example.invalid", "Commandline", "Requested-By", "force-confdef"}
+	private := []string{"fixtureuser", "fixture-secret-argument", "192.0.2.", "203.0.113.", "198.51.100.", "example.invalid", "Commandline", "Requested-By", "force-confdef"}
 	_ = filepath.WalkDir(out, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -413,5 +419,26 @@ func TestAppNamesAgreeAcrossFiles(t *testing.T) {
 		if c.App == nil || !rows[*c.App] {
 			t.Errorf("change: %+v", c)
 		}
+	}
+}
+
+// A container whose image or account cannot be shown loses that value, and
+// the snapshot is still published.
+func TestContainerValuesTheGuardRefuses(t *testing.T) {
+	g := snapshot.Guard{Literals: []string{"fixtureuser"}}
+	s := func(v string) *string { return &v }
+	h := func() *snapshot.Hardening {
+		return &snapshot.Hardening{User: s("fixtureuser"), AppArmor: "fixtureuser"}
+	}
+	services := snapshot.Services{Apps: []snapshot.App{{Image: &snapshot.AppImage{Name: "192.0.2.4:5000/app"}, Hardening: h(),
+		Containers: []snapshot.AppContainer{{Image: &snapshot.AppImage{Name: "redis", Tag: s("1.2.3.4"), Version: s("fixtureuser")}, Hardening: h()}}}}}
+	cleanContainers(&services, g)
+	data, _ := json.Marshal(services)
+	if err := g.Check(data); err != nil {
+		t.Error(err)
+	}
+	c := services.Apps[0].Containers[0]
+	if services.Apps[0].Image != nil || *c.Image.Tag != "1.2.3.4" || c.Image.Version != nil || c.Hardening.User != nil || c.Hardening.AppArmor != "custom" {
+		t.Errorf("%s", data)
 	}
 }

@@ -137,7 +137,7 @@ func TestPackagesUnreadableAreNamed(t *testing.T) {
 	put(t, s, dpkgStatus, "Package: good\nStatus: install ok installed\nArchitecture: all\nVersion: 1\n\n"+
 		"Package: bad\nStatus: install ok installed\nArchitecture: all\nVersion: not a version\n\n"+
 		"Package: gone\nStatus: deinstall ok config-files\nArchitecture: all\nVersion: 1\n")
-	putRecord(t, s, packagesRecord, map[string]any{"packages": map[string]any{
+	putRecord(t, s, packagesRecord, map[string]any{"checked": now.Unix(), "packages": map[string]any{
 		"good:all": map[string]any{"version": "1", "origin": "Ubuntu", "update": "not a version"}}})
 	d := s.Packages()
 	if d.Counts.Installed != 1 || !missing(d.Head, "packages") {
@@ -171,5 +171,63 @@ func TestJobsAndImagesUnknown(t *testing.T) {
 	v := s.Vulnerabilities()
 	if len(v.Images) != 1 || v.Images[0].Services != nil || v.Images[0].Apps != nil || !missing(v.Head, "images") {
 		t.Errorf("%+v %+v", v.Images, v.Missing)
+	}
+}
+
+func TestNoCompleteCheckIsNotUpToDate(t *testing.T) {
+	s := source(t)
+	put(t, s, dpkgStatus, "Package: good\nStatus: install ok installed\nArchitecture: all\nVersion: 1\n")
+	putRecord(t, s, packagesRecord, map[string]any{"checked": 0, "packages": map[string]any{"good:all": map[string]any{"version": "1", "origin": "Ubuntu"}}})
+	d := s.Packages()
+	if d.UpdatesStatus != snapshot.NotMeasured || d.UpdatesCheckedAt != nil || d.Counts.UpdatesWaiting != nil || !missing(d.Head, "updates_checked_at") {
+		t.Errorf("%+v", d.Head)
+	}
+	if p := d.Packages[0]; p.UpdateState != snapshot.UpdateNotChecked || *p.Origin != "Ubuntu" {
+		t.Errorf("%+v", p)
+	}
+}
+
+func TestOnlyTheProgramSaysWhoChangedThePackages(t *testing.T) {
+	for command, want := range map[string]string{
+		"/usr/bin/unattended-upgrade":                     ByUnattended,
+		"/usr/bin/python3 /usr/bin/unattended-upgrade -v": ByUnattended,
+		"apt install unattended-upgrades":                 ByPerson,
+		"apt-get purge unattended-upgrades":               ByPerson,
+		"apt install -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold vps-trim":                  ByPerson,
+		"/usr/bin/apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install docker-ce": ByMachine,
+		"apt-get purge --autoremove -y -q --no-install-recommends snapd":                                              ByMachine,
+	} {
+		if got := actor(command, true); got != want {
+			t.Errorf("%s: %s", command, got)
+		}
+	}
+	if got := actor("", false); got != ByUnknown {
+		t.Errorf("no command: %s", got)
+	}
+}
+
+func TestOnlyTheNewestStepCanStillBeAtWork(t *testing.T) {
+	s := source(t)
+	begun := "Start-Date: 2026-12-06  11:50:00\nCommandline: apt upgrade\nUpgrade: a1:all (1, 2)\n"
+	put(t, s, "/var/log/apt/history.log", begun)
+	saved := time.Local
+	time.Local = time.UTC
+	defer func() { time.Local = saved }()
+	if h := s.Updates(nil, nil).Host; len(h.Runs) != 0 {
+		t.Errorf("still at work: %+v", h.Runs)
+	}
+	put(t, s, "/var/log/apt/history.log", begun+"\nStart-Date: 2026-12-06  11:55:00\nInstall: b1:all (1)\nEnd-Date: 2026-12-06  11:55:09\n")
+	if h := s.Updates(nil, nil).Host; len(h.Runs) != 2 || h.Runs[1].Outcome != "interrupted" {
+		t.Errorf("a later step shows that the first was cut short: %+v", h.Runs)
+	}
+}
+
+func TestAJobWhoseNameIsRefusedIsCounted(t *testing.T) {
+	s := source(t)
+	putRecord(t, s, statusFile, map[string]any{"failed": []string{}, "timers": []any{
+		map[string]any{"unit": "ssh@7-203.0.113.9:22-198.51.100.7:5555.service"}, map[string]any{"unit": "name@instance.service"}}})
+	j := s.Jobs()
+	if len(j.Jobs) != 1 || j.Jobs[0].Unit != "name@instance.service" || !missing(j.Head, "jobs") {
+		t.Errorf("%+v %+v", j.Jobs, j.Missing)
 	}
 }

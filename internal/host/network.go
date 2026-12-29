@@ -1,8 +1,11 @@
 package host
 
 import (
+	"encoding/hex"
 	"errors"
+	"net/netip"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -61,4 +64,40 @@ func StartedAt(procRoot string) (int64, bool) {
 	}
 	v, ok := statField(data, "btime")
 	return int64(v), ok && v > 0
+}
+
+// Addresses are the server's own addresses, except loopback and link-local
+// ones. They are the first process's, for the reason ReadTraffic gives.
+func Addresses(procRoot string) []string {
+	var out []string
+	add := func(a netip.Addr) {
+		if a.IsValid() && !a.IsLoopback() && !a.IsLinkLocalUnicast() && !slices.Contains(out, a.String()) {
+			out = append(out, a.String())
+		}
+	}
+	// An address of the server itself is a line "|-- 192.0.2.1", then
+	// "/32 host LOCAL".
+	if data, err := bounded.ReadFile(filepath.Join(procRoot, "1", "net", "fib_trie"), 4<<20); err == nil {
+		var last netip.Addr
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if a, ok := strings.CutPrefix(line, "|-- "); ok {
+				last, _ = netip.ParseAddr(a)
+			} else if line == "/32 host LOCAL" {
+				add(last)
+			}
+		}
+	}
+	if data, err := bounded.ReadFile(filepath.Join(procRoot, "1", "net", "if_inet6"), 1<<20); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if f := strings.Fields(line); len(f) > 0 {
+				if b, err := hex.DecodeString(f[0]); err == nil {
+					a, _ := netip.AddrFromSlice(b)
+					add(a)
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }

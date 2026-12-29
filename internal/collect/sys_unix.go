@@ -4,7 +4,6 @@ package collect
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -22,19 +21,4 @@ func lock(dir string) (func(), error) {
 		return nil, fmt.Errorf("another collection is running")
 	}
 	return func() { syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
-}
-
-// interfaceAddrs lists this host's addresses, for the leak check.
-func interfaceAddrs() []string {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, a := range addrs {
-		if ip, _, err := net.ParseCIDR(a.String()); err == nil {
-			out = append(out, ip.String())
-		}
-	}
-	return out
 }

@@ -59,13 +59,23 @@ type step struct {
 // actor is who ran apt, from its command line and from whether apt recorded
 // a person's request. Neither text is kept.
 func actor(command string, requested bool) string {
+	// Only the program counts: a person can name any package or option.
+	words := strings.Fields(command)
+	if len(words) > 1 && strings.HasPrefix(filepath.Base(words[0]), "python3") {
+		words = words[1:]
+	}
+	program := ""
+	if len(words) > 0 {
+		program = filepath.Base(words[0])
+	}
+	arguments := strings.Join(words[min(1, len(words)):], " ")
 	switch {
-	case strings.Contains(command, "unattended-upgrade"):
+	case program == "unattended-upgrade" || program == "unattended-upgrades":
 		return ByUnattended
 	// Ansible's apt module, which every play of Machine uses, always sets
 	// both options; Machine's trim tool sets its own.
-	case strings.Contains(command, "Dpkg::Options::=--force-confdef") && strings.Contains(command, "Dpkg::Options::=--force-confold"),
-		strings.Contains(command, "apt-get purge --autoremove -y -q --no-install-recommends"):
+	case program == "apt-get" && strings.Contains(arguments, "Dpkg::Options::=--force-confdef") && strings.Contains(arguments, "Dpkg::Options::=--force-confold"),
+		program == "apt-get" && strings.HasPrefix(arguments, "purge --autoremove -y -q --no-install-recommends"):
 		return ByMachine
 	case requested:
 		return ByPerson
@@ -229,8 +239,9 @@ func (s Source) hostRuns(starts []int64, restart snapshot.RestartNeeded) snapsho
 		h.RecordedSince = snapshot.S(steps[0].start.Format(time.RFC3339))
 	}
 	var runs []step
-	for _, st := range steps {
-		if st.end.IsZero() && s.Now.Sub(st.start) < stillRunning {
+	for i, st := range steps {
+		// apt holds a lock, so only the newest step can still be at work.
+		if i == len(steps)-1 && st.end.IsZero() && s.Now.Sub(st.start) < stillRunning {
 			continue // still at work
 		}
 		if n := len(runs); n > 0 {
@@ -381,7 +392,7 @@ func (s Source) appUpdates(deps *snapshot.Deployments) snapshot.AppUpdates {
 			continue
 		}
 		name, _, _, ok := SplitImage(c.Image)
-		if !ok {
+		if !ok || !s.Guard.Text("image", name) {
 			continue
 		}
 		x := snapshot.AppChange{At: *at, Service: c.Service, Title: c.Service, Image: name, To: c.To.public(),

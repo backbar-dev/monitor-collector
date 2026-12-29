@@ -3,6 +3,7 @@ package details
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"sort"
@@ -78,15 +79,20 @@ func (s Source) Jobs() snapshot.Scheduled {
 		return d
 	}
 	d.MeasuredAt = at.Format(time.RFC3339)
+	left := 0
 	for _, t := range rec.Timers {
 		unit, ok := s.unitName(t.Unit)
 		if !ok || len(d.Jobs) >= 200 {
+			left++
 			continue
 		}
 		j := snapshot.Job{Unit: unit, LastRun: s.unix(t.Last), NextRun: s.unix(t.Next), LastResult: "not recorded"}
 		j.Title, j.Platform = unitTitle(unit)
 		s.jobResult(&j)
 		d.Jobs = append(d.Jobs, j)
+	}
+	if left > 0 {
+		d.Miss("jobs", fmt.Sprintf("%d jobs were left out, because their names cannot be shown.", left))
 	}
 	sort.SliceStable(d.Jobs, func(a, b int) bool {
 		if d.Jobs[a].Platform != d.Jobs[b].Platform {

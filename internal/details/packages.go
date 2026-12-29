@@ -81,6 +81,8 @@ func ReadPackages(path string) (list []snapshot.Package, unread int, err error) 
 }
 
 type packageRecord struct {
+	// Checked is when apt last fetched every package list, or 0.
+	Checked  int64 `json:"checked"`
 	Packages map[string]struct {
 		Version  string `json:"version"`
 		Origin   string `json:"origin"`
@@ -125,8 +127,11 @@ func (s Source) Packages() snapshot.Packages {
 	}
 	var rec packageRecord
 	at, err := s.readRecord(packagesRecord, &rec)
-	if err == nil && len(rec.Packages) > 0 {
-		d.UpdatesStatus, d.UpdatesCheckedAt = snapshot.Measured, snapshot.S(at.Format(time.RFC3339))
+	checked := err == nil && rec.Checked <= at.Unix() && s.unix(rec.Checked) != nil
+	if checked {
+		d.UpdatesStatus, d.UpdatesCheckedAt = snapshot.Measured, s.unix(rec.Checked)
+	} else if err == nil {
+		d.Miss("updates_checked_at", "The server has no record of a complete check for updates.")
 	} else if errors.Is(err, fs.ErrNotExist) {
 		d.Miss("updates_checked_at", "The server has not asked apt about its packages yet.")
 	} else {
@@ -147,7 +152,7 @@ func (s Source) Packages() snapshot.Packages {
 			}
 		}
 		// What apt said holds only for the version it said it of.
-		if ok && r.Version == p.Version && (r.Update == "" || versionRe.MatchString(r.Update)) {
+		if checked && ok && r.Version == p.Version && (r.Update == "" || versionRe.MatchString(r.Update)) {
 			p.UpdateState = snapshot.UpdateCurrent
 			if r.Update != "" {
 				p.UpdateState = snapshot.UpdateWaiting

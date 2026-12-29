@@ -486,6 +486,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 	}
 
 	if cfg.Publish.Details {
+		cleanContainers(&services, det.Guard)
 		det.Apps = apps
 		addDetails(b, reuse, det, starts, started, caddyVersion(containers), deps)
 	}
@@ -769,7 +770,7 @@ func guard(cfg *config.Config) snapshot.Guard {
 			lits = append(lits, h[:i])
 		}
 	}
-	lits = append(lits, interfaceAddrs()...)
+	lits = append(lits, host.Addresses(cfg.Sources.ProcRoot)...)
 	if cfg.Sources.MachineID != "" {
 		if data, err := bounded.ReadFile(cfg.Sources.MachineID, 128); err == nil {
 			if id := strings.TrimSpace(string(data)); id != "" {

@@ -75,7 +75,7 @@ func (s Source) Vulnerabilities() snapshot.Vulnerabilities {
 	left, unread := maxFindings, 0
 	for _, im := range rec.Images {
 		name, _, digest, ok := SplitImage(im.Ref)
-		if !ok || len(d.Images) >= 100 {
+		if !ok || !s.Guard.Text("image", name) || len(d.Images) >= 100 {
 			unread++
 			continue
 		}

@@ -121,6 +121,47 @@ func cleanDetails(r *snapshot.Run, g snapshot.Guard, publish bool) {
 	}
 }
 
+// cleanContainers removes what the leak check would refuse of an image or an
+// account, so that one container cannot stop the snapshot.
+func cleanContainers(s *snapshot.Services, g snapshot.Guard) {
+	image := func(i *snapshot.AppImage) *snapshot.AppImage {
+		if i == nil || !g.Text("name", i.Name) {
+			return nil
+		}
+		x := *i
+		if x.Tag != nil && !g.Text("tag", *x.Tag) {
+			x.Tag = nil
+		}
+		if x.Version != nil && !g.Text("version", *x.Version) {
+			x.Version = nil
+		}
+		if x.CommitURL != nil && !g.Text("commit_url", *x.CommitURL) {
+			x.CommitURL = nil
+		}
+		return &x
+	}
+	confined := func(h *snapshot.Hardening) {
+		if h == nil {
+			return
+		}
+		if h.User != nil && !g.Text("user", *h.User) {
+			h.User = nil
+		}
+		if !g.Text("apparmor", h.AppArmor) {
+			h.AppArmor = "custom"
+		}
+	}
+	for i := range s.Apps {
+		a := &s.Apps[i]
+		a.Image = image(a.Image)
+		confined(a.Hardening)
+		for j := range a.Containers {
+			a.Containers[j].Image = image(a.Containers[j].Image)
+			confined(a.Containers[j].Hardening)
+		}
+	}
+}
+
 func titles(cfg *config.Config) map[string]string {
 	out := map[string]string{}
 	for _, a := range cfg.Apps {
