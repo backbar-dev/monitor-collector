@@ -16,6 +16,8 @@ type Guard struct {
 	// addresses, the machine ID and human account names. Matching
 	// is case-insensitive; a name matches only as a whole word.
 	Literals []string
+	// namesOnly leaves out every rule but the literals.
+	namesOnly bool
 }
 
 var (
@@ -63,6 +65,18 @@ func (g Guard) Check(encoded []byte) error {
 		return fmt.Errorf("leak check: not JSON: %w", err)
 	}
 	return g.walk(v, "$", "")
+}
+
+// Names is Check for a suite's catalogue: only this server's own names and
+// addresses count. The texts come with a public release and explain paths,
+// password rules and the names of SSH methods, so the shapes that Check looks
+// for are in them on purpose, and the same on every server.
+func (g Guard) Names(encoded []byte) error {
+	var v any
+	if err := json.Unmarshal(encoded, &v); err != nil {
+		return fmt.Errorf("leak check: not JSON: %w", err)
+	}
+	return Guard{Literals: g.Literals, namesOnly: true}.walk(v, "$", "")
 }
 
 // Text reports whether one free-text value may be published under key.
@@ -116,6 +130,9 @@ func versions(key, s string) bool {
 }
 
 func (g Guard) str(s, at, key string) error {
+	if g.namesOnly {
+		return g.literal(s, at)
+	}
 	if ipv4Re.MatchString(s) && !(versionKeys[key] && versions(key, s)) &&
 		!(key == "section" && sectionRe.MatchString(s)) {
 		return fmt.Errorf("leak check: %s holds an IPv4 address", at)
@@ -132,6 +149,10 @@ func (g Guard) str(s, at, key string) error {
 	if emailRe.MatchString(s) && !((key == "unit" || key == "title") && instanceRe.MatchString(s)) {
 		return fmt.Errorf("leak check: %s holds an email address", at)
 	}
+	return g.literal(s, at)
+}
+
+func (g Guard) literal(s, at string) error {
 	low := strings.ToLower(s)
 	for _, lit := range g.Literals {
 		l := strings.ToLower(strings.TrimSpace(lit))

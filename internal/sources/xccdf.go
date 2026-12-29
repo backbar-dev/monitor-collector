@@ -54,6 +54,9 @@ type XCCDFInput struct {
 	ExceptionGroups string
 	SiteApplied     string
 	Arch            string
+	// Texts are the suite's catalogue, or nil. What it lists as left out has
+	// no result.
+	Texts *snapshot.CheckCatalogue
 }
 
 type xccdfParse struct {
@@ -176,6 +179,9 @@ func ParseXCCDF(in XCCDFInput, now time.Time) (*snapshot.Run, error) {
 		}
 		if s := p.sections[full]; sectionRe.MatchString(s) {
 			res.Section = snapshot.S(s)
+		}
+		if in.Texts.Without(full) && (raw == "notselected" || raw == "notchecked") {
+			continue // the catalogue lists it with its reason
 		}
 		if ex, isEx := excepted[short]; isEx && (raw == "notselected" || raw == "notchecked") {
 			res.Result = snapshot.AcceptedException

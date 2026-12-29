@@ -112,6 +112,9 @@ func cleanDetails(r *snapshot.Run, g snapshot.Guard, publish bool) {
 		if !g.Text("title", r.Results[i].Title) {
 			r.Results[i].Title = "Check " + r.Results[i].ID
 		}
+		if s := r.Results[i].Service; s != "" && !g.Text("service", s) {
+			r.Results[i].Service = "another container"
+		}
 		if d := r.Results[i].Detail; d != nil && (!publish || !g.Text("detail", *d)) {
 			r.Results[i].Detail = nil
 			refused++

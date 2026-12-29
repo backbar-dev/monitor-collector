@@ -526,7 +526,7 @@ func TestDamagedHostAuditSaysWhy(t *testing.T) {
 		if s.Suite == "docker-host" && s.Reason != "The results were not in the expected format." {
 			t.Errorf("%q", s.Reason)
 		}
-		if s.Suite == "lynis" && !strings.Contains(s.Reason, "has not run yet") {
+		if s.Suite == "lynis" && !strings.Contains(s.Reason, "not switched on") {
 			t.Errorf("%q", s.Reason)
 		}
 	}

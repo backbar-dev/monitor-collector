@@ -18,6 +18,7 @@ const (
 	KindLive           = "live measurement"
 	KindAssuranceRun   = "live assurance run"
 	KindAssuranceIndex = "assurance index"
+	KindCatalogue      = "check catalogue"
 	KindDeployments    = "deployment record"
 	KindManifest       = "manifest"
 	KindRecords        = "evidence records"
@@ -199,6 +200,18 @@ type App struct {
 	HealthAt       *string        `json:"health_at,omitempty"`
 	IdentityReason string         `json:"identity_reason,omitempty"`
 	Containers     []AppContainer `json:"containers,omitempty"`
+	// Purpose, Backup and Identity are the server owner's own words, from the
+	// inventory. Published with the details.
+	Purpose  *string  `json:"purpose,omitempty"`
+	Backup   *Applies `json:"backup,omitempty"`
+	Identity *Applies `json:"identity,omitempty"`
+}
+
+// Applies says whether something concerns an app. Applies is null when the
+// server does not know.
+type Applies struct {
+	Applies *bool   `json:"applies"`
+	Note    *string `json:"note"`
 }
 
 // Version statuses.
@@ -371,6 +384,11 @@ type Result struct {
 	// Section is the benchmark's section, and Severity its severity.
 	Section  *string `json:"section"`
 	Severity *string `json:"severity"`
+	// Service is the Compose service that a container's check looked at. The
+	// same ID then appears once for each service.
+	Service string `json:"service,omitempty"`
+	// URL is the page of a check that ran elsewhere.
+	URL string `json:"url,omitempty"`
 	// Detail is what the check found, in its own words. It is stored with
 	// the run, and published only with the details.
 	Detail *string `json:"detail"`
@@ -425,6 +443,10 @@ type Run struct {
 	DeployedMatch  *bool      `json:"deployed_match"`
 	SourceSHA256   string     `json:"source_sha256"`
 	Withheld       string     `json:"withheld"`
+	// TestedOn says where the check ran, and Missing why a value is null.
+	TestedOn string    `json:"tested_on,omitempty"`
+	URL      string    `json:"url,omitempty"`
+	Missing  []Missing `json:"missing,omitempty"`
 }
 
 // RunRef is a run as listed in the index.
@@ -462,6 +484,67 @@ type SuiteEntry struct {
 	Repeat *Repeat `json:"repeat,omitempty"`
 	Reason string  `json:"reason,omitempty"`
 	Change *Change `json:"change,omitempty"`
+	// Catalogue is the path of the suite's texts, and NextDue when its next
+	// run is due.
+	Catalogue string  `json:"catalogue,omitempty"`
+	NextDue   *string `json:"next_due,omitempty"`
+}
+
+// CheckCatalogue is what a suite's checks ask for and why, at
+// catalogue/<suite>.json. It comes with a Machine release and never changes
+// between two runs.
+type CheckCatalogue struct {
+	Schema   string               `json:"schema"`
+	Kind     string               `json:"kind,omitempty"`
+	Suite    string               `json:"suite"`
+	Version  string               `json:"version"`
+	Source   CatalogueSource      `json:"source"`
+	Sections map[string]string    `json:"sections"`
+	Checks   map[string]CheckText `json:"checks"`
+	LeftOut  []LeftOut            `json:"left_out"`
+}
+
+// CatalogueSource names where the texts come from. Notice has to be shown.
+type CatalogueSource struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	Licence string `json:"licence"`
+	Notice  string `json:"notice"`
+	URL     string `json:"url"`
+}
+
+// CheckText explains one check.
+type CheckText struct {
+	Title     string  `json:"title"`
+	Section   *string `json:"section"`
+	Severity  *string `json:"severity"`
+	Requires  *string `json:"requires"`
+	Why       *string `json:"why"`
+	Fix       *string `json:"fix"`
+	MetBy     *string `json:"met_by"`
+	MetByText *string `json:"met_by_text"`
+}
+
+// LeftOut is a check that Machine takes out of the audit, with the reason.
+type LeftOut struct {
+	ID       string  `json:"id"`
+	Title    string  `json:"title"`
+	Section  *string `json:"section"`
+	Severity *string `json:"severity"`
+	Reason   string  `json:"reason"`
+}
+
+// Without reports whether a check is left out.
+func (c *CheckCatalogue) Without(id string) bool {
+	if c == nil {
+		return false
+	}
+	for _, l := range c.LeftOut {
+		if l.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // Index is assurance/index.json.

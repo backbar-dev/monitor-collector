@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -82,7 +83,11 @@ var Catalogue = []Suite{
 		"This audit checks that every container runs without needless privileges.",
 		&snapshot.Repeat{Text: "Machine publishes the script. An administrator can run it on any server that Machine set up.",
 			Command: "ansible-playbook scaffold/ansible/audit-compose.yml", URL: machineBlob + "docs/06-auditing.md"},
-		"Machine runs this audit only when an administrator starts it, and it keeps no result on the server."},
+		"The weekly host audit is not switched on for this server, or it has not run yet."},
+	{"ssh", "SSH audit", 8 * 24 * time.Hour,
+		"ssh-audit looks at every method that the server's SSH port offers, and says which of them are weak.",
+		&snapshot.Repeat{Text: "Anyone can run ssh-audit on a server with SSH.", Command: "ssh-audit localhost", URL: "https://github.com/jtesta/ssh-audit"},
+		"The weekly host audit is not switched on for this server, or it has not run yet."},
 	{"gateway", "Authentication (Interlock)", 8 * 24 * time.Hour,
 		"These tests sign in to the gateway and try to pass it without the right role.",
 		nil,
@@ -234,6 +239,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		MemoryAccounting: sum.MemoryAccounting, Apps: []snapshot.App{},
 	}
 	var apps map[string]string // the app of each Compose service
+	var found []host.Container // as Docker names them
 	containers, cerr := host.ReadContainers(src.DockerRoot, src.CgroupRoot)
 	if src.DockerRoot == "" || cerr != nil {
 		services.Status = snapshot.Unavailable
@@ -254,7 +260,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 				Declaration: snapshot.Declaration{Status: snapshot.NotDeclared, Reason: reason}})
 		}
 	} else {
-		found := containers
+		found = containers
 		cfg, containers = publicInventory(cfg, containers)
 		apps = appNames(cfg, found, containers)
 		var health func(host.Container) details.Health
@@ -356,6 +362,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		return "", err
 	}
 	attempts := arch.LoadAttempts()
+	texts := newCatalogues(cfg)
 	prints := arch.LoadFingerprints()
 	targets := map[string]string{}
 	try := func(suite string, configured bool, path string, parse func() (*snapshot.Run, error)) {
@@ -385,6 +392,14 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			fmt.Fprintf(os.Stderr, "monitor-collector: %s: %v\n", suite, err)
 			return
 		}
+		if cfg.Publish.Details {
+			if run.TestedOn == "" {
+				run.TestedOn = "this server"
+			}
+			if run.Started == nil {
+				run.Missing = append(run.Missing, snapshot.Missing{Field: "started", Reason: "The check does not record when it began."})
+			}
+		}
 		if err := arch.Put(run); err != nil {
 			attempts[suite] = snapshot.Attempt{At: stamp, Outcome: snapshot.OutcomeRefused, Reason: "The run could not be stored."}
 			return
@@ -409,6 +424,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 				Suite: x.Suite, ResultsPath: results, TargetClass: x.TargetClass,
 				ExpectedPath: x.Expected, TailoringPath: x.Tailoring, RuleMapPath: x.RuleMap,
 				ExceptionGroups: x.ExceptionGroups, SiteApplied: src.SiteApplied, Arch: x.Arch,
+				Texts: texts.get(x.Suite),
 			}, now)
 		})
 	}
@@ -434,14 +450,38 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		return sources.ParseLynis(lynis, cfg.TargetClass, now)
 	})
 	try("docker-host", src.HostAudit != "", bench, func() (*snapshot.Run, error) {
-		return sources.ParseDockerBench(bench, cfg.TargetClass, now)
+		return sources.ParseDockerBench(bench, cfg.TargetClass, texts.get("docker-host"), now)
 	})
+	if cfg.Publish.Details {
+		targets["container-policy"], targets["ssh"], targets[gatewaySuite] = cfg.TargetClass, cfg.TargetClass, "CI build"
+		policy, ssh := filepath.Join(src.HostAudit, sources.ContainerPolicy), filepath.Join(src.HostAudit, sources.SSHAudit)
+		try("container-policy", src.HostAudit != "", policy, func() (*snapshot.Run, error) {
+			run, err := sources.ParseContainerPolicy(policy, cfg.TargetClass, texts.get("container-policy"), policyService(cfg, found, containers), now)
+			if err == nil {
+				_, run.Component.Commit = det.MachineVersion()
+			}
+			return run, err
+		})
+		try("ssh", src.HostAudit != "", ssh, func() (*snapshot.Run, error) {
+			return sources.ParseSSHAudit(ssh, cfg.TargetClass, texts.get("ssh"), now)
+		})
+		try(gatewaySuite, src.GatewayChecks != "", src.GatewayChecks, func() (*snapshot.Run, error) {
+			return sources.ParseGatewayChecks(src.GatewayChecks, now)
+		})
+	}
 
 	b := snapshot.NewBuilder(det.Guard)
 	reuse := loadReuse(cfg, det.Guard, now)
 	b.Previous(reuse.dir, reuse.Files)
 	index := snapshot.Index{Schema: snapshot.Schema, Kind: snapshot.KindAssuranceIndex, GeneratedAt: stamp, Suites: []snapshot.SuiteEntry{}}
+	next, timers := map[string]int64(nil), false
+	if cfg.Publish.Details {
+		next, timers = det.Due()
+	}
 	for _, s := range catalogue {
+		if s.ID == "ssh" && !cfg.Publish.Details {
+			continue
+		}
 		e := snapshot.SuiteEntry{Suite: s.ID, Title: s.Title, EvidenceKind: snapshot.KindAssuranceRun,
 			TargetClass: targets[s.ID], Status: "not yet checked", ExpectedEvery: int(s.Every.Seconds()), Runs: []snapshot.RunRef{},
 			About: s.About, Repeat: s.Repeat}
@@ -450,6 +490,17 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			e.LastAttempt = &a
 		}
 		runs := arch.Entries(s.ID, now)
+		if s.ID == gatewaySuite {
+			// Only the tests of the commit that runs here say anything of it.
+			running := gatewayCommit(containers)
+			runs = slices.DeleteFunc(slices.Clone(runs), func(r history.Entry) bool {
+				full := arch.Run(s.ID, r.RunID)
+				return running == "" || full == nil || full.Component.Commit == nil || *full.Component.Commit != running
+			})
+		}
+		if cfg.Publish.Details {
+			e.Catalogue, e.NextDue = texts.publish(b, reuse, s.ID), due(next, s.ID)
+		}
 		e.Change = arch.Change(s.ID, runs)
 		for i, r := range runs {
 			ref := snapshot.RunRef{RunID: r.RunID, Completed: r.Completed, Outcome: r.Outcome, Counts: r.Counts,
@@ -475,9 +526,9 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		if len(e.Runs) > 0 {
 			e.Status = "collected"
 		} else {
-			e.Reason = s.Reason
-			if e.LastAttempt != nil && e.LastAttempt.Reason != "" {
-				e.Reason = e.LastAttempt.Reason // there are results, and they were refused
+			e.Reason = whyNoRun(s.ID, e.LastAttempt, s.Reason, det, next, timers)
+			if s.ID == gatewaySuite && e.LastAttempt != nil && e.LastAttempt.Outcome == "collected" {
+				e.Reason = "This server runs another version of the gateway than the one whose test results it holds."
 			}
 		}
 		index.Suites = append(index.Suites, e)
@@ -503,6 +554,13 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 
 	if cfg.Publish.Details {
 		cleanContainers(&services, det.Guard)
+		owners := map[string]config.App{}
+		for _, a := range cfg.Apps {
+			owners[a.Name] = a
+		}
+		for i := range services.Apps {
+			describeOwner(owners[services.Apps[i].Name], &services.Apps[i], det.Guard)
+		}
 		det.Apps = apps
 		addDetails(b, reuse, det, starts, started, caddyVersion(containers), deps)
 	}
