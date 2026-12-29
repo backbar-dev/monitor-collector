@@ -225,15 +225,18 @@ var (
 
 // describeContainers lists an app's containers, and repeats the main one's
 // image, confinement and health on the app itself.
-func describeContainers(main host.Container, mine []host.Container, app *snapshot.App) {
+func describeContainers(main host.Container, mine []host.Container, app *snapshot.App, health func(host.Container) details.Health) {
 	for _, c := range mine {
 		x := snapshot.AppContainer{Service: c.Service, Main: c.ID == main.ID, Running: c.Running,
 			Image: details.Image(c.Ref, c.Source, c.Revision, c.Version), Hardening: hardening(c)}
-		if c.Running && (c.Health == "healthy" || c.Health == "unhealthy" || c.Health == "starting") {
-			x.Health = snapshot.S(c.Health)
-		}
+		h := health(c)
+		x.Health, x.HealthAt, x.HealthReason = details.Text(h.Status), details.Text(h.At), h.Reason
 		if x.Main {
 			app.Image, app.Hardening, app.Health = x.Image, x.Hardening, x.Health
+			app.HealthAt, app.HealthReason, app.IdentityReason = x.HealthAt, x.HealthReason, h.IdentityReason
+			if h.Identity != "" {
+				app.IdentityCheck = &snapshot.IdentityCheck{Mode: h.Identity, ReportedAt: h.IdentityAt}
+			}
 		}
 		app.Containers = append(app.Containers, x)
 	}

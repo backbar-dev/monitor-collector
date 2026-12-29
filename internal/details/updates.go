@@ -366,7 +366,7 @@ type imagesRecord struct {
 const imagesFile = "images.json"
 
 var deployOutcomes = map[string]string{"live, probes passed": "succeeded", "recreated": "succeeded", "rolled back": "rolled back",
-	"live, probes failed": "failed", "containers did not start": "failed"}
+	"live, probes failed": "failed", "containers did not start": "failed", "the deploy did not finish": "failed"}
 
 // appUpdates also returns how many versions could not be shown.
 func (s Source) appUpdates(deps *snapshot.Deployments) (a snapshot.AppUpdates, refused int) {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/backbar-dev/monitor-collector/internal/config"
+	"github.com/backbar-dev/monitor-collector/internal/details"
 	"github.com/backbar-dev/monitor-collector/internal/host"
 	"github.com/backbar-dev/monitor-collector/internal/snapshot"
 	"github.com/backbar-dev/monitor-collector/internal/sources"
@@ -137,8 +138,9 @@ func appRevisions(cfg *config.Config, cs []host.Container) map[string]string {
 }
 
 // describeApp fills an app's version, limits, declaration and start time
-// from its primary container.
-func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *snapshot.App, stamp string) {
+// from its primary container, and with the details its containers. health is
+// nil without them.
+func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *snapshot.App, stamp string, health func(host.Container) details.Health) {
 	c, own, ok := primary(a, mine)
 	if !ok {
 		why := "The app has no container on this host."
@@ -148,12 +150,15 @@ func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *s
 			Pids:      snapshot.Gap(snapshot.Unavailable, "processes", "container configuration", why),
 		}
 		app.Declaration = snapshot.Declaration{Status: snapshot.NotDeclared, Reason: why}
+		if health != nil {
+			app.HealthReason, app.IdentityReason = why, why
+		}
 		return
 	}
 	app.Version = appVersion(c, cfg.Publish.ReleaseIDs)
 	app.Limits = appLimits(c, stamp)
-	if cfg.Publish.Details {
-		describeContainers(c, mine, app)
+	if health != nil {
+		describeContainers(c, mine, app, health)
 	}
 	now, _ := time.Parse(time.RFC3339, stamp)
 	switch {
@@ -169,48 +174,5 @@ func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *s
 	default:
 		app.Declaration = sources.ParseDeclaration(c.Declaration, c.DeclarationTooLarge, a.Name)
 		app.StartedAt = startedAt(c, now)
-		app.IdentityCheck = identityCheck(c, now)
 	}
-}
-
-// MaxHealthOutput bounds the healthcheck output read for the identity mode,
-// and IdentityFreshFor is how old the newest healthcheck may be.
-const (
-	MaxHealthOutput  = 4 << 10
-	IdentityFreshFor = 15 * time.Minute
-)
-
-var identityLineRe = regexp.MustCompile(`^gateway-assertion=(off|warn|enforce)$`)
-
-// identityCheck is the signed-identity mode the main container's newest
-// healthcheck run printed, on a line of its own (Circuit's contract), or
-// nil. Nothing else from the output is kept.
-func identityCheck(c host.Container, now time.Time) *snapshot.IdentityCheck {
-	if !c.Running || c.HealthOutput == "" || len(c.HealthOutput) > MaxHealthOutput {
-		return nil
-	}
-	at := dockerTime(c.HealthEnd, now)
-	if at == nil {
-		return nil
-	}
-	// A report older than a few healthcheck intervals no longer describes
-	// the running app: the healthcheck may have stopped.
-	if t, err := time.Parse(time.RFC3339, *at); err != nil || now.Sub(t) > IdentityFreshFor {
-		return nil
-	}
-	mode := ""
-	for _, line := range strings.Split(c.HealthOutput, "\n") {
-		m := identityLineRe.FindStringSubmatch(strings.TrimSuffix(line, "\r"))
-		if m == nil {
-			continue
-		}
-		if mode != "" {
-			return nil // more than one line: no answer
-		}
-		mode = m[1]
-	}
-	if mode == "" {
-		return nil
-	}
-	return &snapshot.IdentityCheck{Mode: mode, ReportedAt: *at}
 }

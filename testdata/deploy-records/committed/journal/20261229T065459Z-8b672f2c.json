@@ -1,0 +1,100 @@
+{
+  "id": "20261229T065459Z-8b672f2c",
+  "schema": 1,
+  "seq": 1,
+  "action": "deploy",
+  "started": "2026-12-29T06:54:59.623948Z",
+  "updated": "2026-12-29T06:54:59.867509Z",
+  "state": "committed",
+  "history": [
+    {
+      "at": "2026-12-29T06:54:59.623948Z",
+      "name": "plan"
+    },
+    {
+      "at": "2026-12-29T06:54:59.66973Z",
+      "name": "prepare"
+    },
+    {
+      "at": "2026-12-29T06:54:59.690295Z",
+      "name": "validate"
+    },
+    {
+      "at": "2026-12-29T06:54:59.713604Z",
+      "name": "activate"
+    },
+    {
+      "at": "2026-12-29T06:54:59.776981Z",
+      "name": "recreate-start",
+      "note": "the stack"
+    },
+    {
+      "at": "2026-12-29T06:54:59.790658Z",
+      "name": "recreate-end",
+      "note": "the stack"
+    },
+    {
+      "at": "2026-12-29T06:54:59.828892Z",
+      "name": "verify"
+    },
+    {
+      "at": "2026-12-29T06:54:59.854627Z",
+      "name": "commit"
+    },
+    {
+      "at": "2026-12-29T06:54:59.867505Z",
+      "name": "committed",
+      "note": "every configured check passed"
+    }
+  ],
+  "old_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "old_scaffold": "5555555555555555555555555555555555555555",
+  "old_dir": "/opt/deploy-releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base_dir": "/opt/deploy-releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base_scaffold": "5555555555555555555555555555555555555555",
+  "release": "/opt/deploy-releases/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "new_head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "new_scaffold": "5555555555555555555555555555555555555555",
+  "plan": {
+    "from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "to": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "from_scaffold": "5555555555555555555555555555555555555555",
+    "to_scaffold": "5555555555555555555555555555555555555555",
+    "services": [
+      {
+        "name": "api",
+        "change": "unchanged",
+        "strategy": "unchanged",
+        "same_data": true,
+        "data": "same"
+      },
+      {
+        "name": "web",
+        "change": "unchanged",
+        "strategy": "unchanged",
+        "same_data": true,
+        "data": "same"
+      }
+    ]
+  },
+  "fingerprint": "ed29a02a2560120bdd67e3af2f02f639fff1edd6b03aa8a0695fc5e56ea7df44",
+  "images": {
+    "api@sha256:01": "sha256:d047924c79759bed",
+    "web@sha256:01": "sha256:c3a63889686420d1"
+  },
+  "switched": true,
+  "hold_done": true,
+  "hooks_run": true,
+  "stack_up": true,
+  "recorded": true,
+  "verification": {
+    "external": "web.example.org is not in public DNS (skipped); api.example.org is not in public DNS (skipped)",
+    "local": "passed",
+    "negative": "forged identity refused and no candidate routable",
+    "release": "no blue/green service changed",
+    "smoke": "not configured"
+  },
+  "declarations_checked": true,
+  "exit_code": 0
+}

@@ -29,6 +29,7 @@ type statusRecord struct {
 		Now   int `json:"now"`
 		Total int `json:"total"`
 	} `json:"bans"`
+	healthRecord
 }
 
 const statusFile = "status.json"

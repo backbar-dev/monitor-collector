@@ -257,7 +257,11 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		found := containers
 		cfg, containers = publicInventory(cfg, containers)
 		apps = appNames(cfg, found, containers)
-		running := inventoryCounts(cfg, containers, stamp, &services, &sum)
+		var health func(host.Container) details.Health
+		if cfg.Publish.Details {
+			health = det.HealthReader()
+		}
+		running := inventoryCounts(cfg, containers, stamp, &services, &sum, health)
 		series["containers_running"] = float64(running)
 	}
 
@@ -656,7 +660,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 // appSummaries fills services.json and returns how many app groups and
 // containers are running. An explicit role limits the app count to application
 // groups. Config validation requires all groups to declare roles together.
-func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *snapshot.Services) (int, int) {
+func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *snapshot.Services, health func(host.Container) details.Health) (int, int) {
 	byService := map[string]int{}
 	for i, a := range cfg.Apps {
 		for _, s := range a.Services {
@@ -745,7 +749,7 @@ func appSummaries(cfg *config.Config, cs []host.Container, stamp string, out *sn
 			app.Restarts = snapshot.Gap(snapshot.Unavailable, "restarts", "container metadata", "The app has no container on this host.")
 			app.OOMKills = snapshot.Gap(snapshot.Unavailable, "kills", "cgroup v2", "The app has no container on this host.")
 		}
-		describeApp(cfg, a, mine[i], &app, stamp)
+		describeApp(cfg, a, mine[i], &app, stamp, health)
 		out.Apps = append(out.Apps, app)
 	}
 	out.Other.ContainersTotal = &other.total
@@ -864,8 +868,8 @@ func publishedTrafficEnd(outDir string) (time.Time, bool) {
 
 // inventoryCounts keeps private roles in the catalogue. Expose only whether
 // the running app count used those roles or counted every named group.
-func inventoryCounts(cfg *config.Config, containers []host.Container, stamp string, services *snapshot.Services, sum *snapshot.Summary) int {
-	apps, running := appSummaries(cfg, containers, stamp, services)
+func inventoryCounts(cfg *config.Config, containers []host.Container, stamp string, services *snapshot.Services, sum *snapshot.Summary, health func(host.Container) details.Health) int {
+	apps, running := appSummaries(cfg, containers, stamp, services, health)
 	roles := len(cfg.Apps) > 0 && cfg.Apps[0].Role != ""
 	sum.ApplicationRolesUsed = &roles
 	sum.ContainersRunning = snapshot.Measure(float64(running), "containers", "container metadata", stamp)

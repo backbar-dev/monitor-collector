@@ -29,6 +29,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make ci
+      # What the collector reads from Docker's files, against a real Docker.
+      - run: scripts/live-docker.sh
 
   vulnerabilities:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

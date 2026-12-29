@@ -1,0 +1,56 @@
+{
+  "id": "20261229T065500Z-2b6380ce",
+  "schema": 1,
+  "seq": 1,
+  "action": "deploy",
+  "started": "2026-12-29T06:55:00.925107Z",
+  "updated": "2026-12-29T06:55:00.989722Z",
+  "state": "failed",
+  "history": [
+    {
+      "at": "2026-12-29T06:55:00.925107Z",
+      "name": "plan"
+    },
+    {
+      "at": "2026-12-29T06:55:00.975677Z",
+      "name": "prepare"
+    },
+    {
+      "at": "2026-12-29T06:55:00.989713Z",
+      "name": "failed",
+      "note": "the image pull failed: registry unreachable. The running release is unchanged."
+    }
+  ],
+  "old_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "old_scaffold": "5555555555555555555555555555555555555555",
+  "old_dir": "/opt/deploy-releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base_dir": "/opt/deploy-releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base_scaffold": "5555555555555555555555555555555555555555",
+  "release": "/opt/deploy-releases/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "new_head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "new_scaffold": "5555555555555555555555555555555555555555",
+  "plan": {
+    "from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "to": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "from_scaffold": "5555555555555555555555555555555555555555",
+    "to_scaffold": "5555555555555555555555555555555555555555",
+    "services": [
+      {
+        "name": "api",
+        "change": "unchanged",
+        "strategy": "unchanged",
+        "same_data": true
+      },
+      {
+        "name": "web",
+        "change": "unchanged",
+        "strategy": "unchanged",
+        "same_data": true
+      }
+    ]
+  },
+  "fingerprint": "ed29a02a2560120bdd67e3af2f02f639fff1edd6b03aa8a0695fc5e56ea7df44",
+  "outcome": "the image pull failed: registry unreachable. The running release is unchanged.",
+  "exit_code": 1
+}

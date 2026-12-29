@@ -29,14 +29,15 @@ var (
 	releaseRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
-// Deploy outcomes, recognised only from these exact messages of
-// vps-deploy. Any other journal line is ignored.
+// Deploy outcomes in the log, recognised only from these exact messages of
+// vps-deploy and its engine. Any other journal line is ignored. They stand
+// only for a deploy without a record of its own (deployRecords).
 var journalOutcomes = []struct {
 	re      *regexp.Regexp
 	outcome string
 }{
 	{regexp.MustCompile(`^vps-deploy-probes: (\d{1,3}) site\(s\) answered as their access rules declare\.$`), "live, probes passed"},
-	{regexp.MustCompile(`^vps-deploy: the probes failed and the deploy changed no image or hook; rolling back`), "rolled back"},
+	{regexp.MustCompile(`^vps-deployd?: .*; the deploy changed no hook and no data the previous release cannot read; rolling back to the previous release `), "rolled back"},
 	{regexp.MustCompile(`^vps-deploy: the post-deploy probes failed and the previous release is live again`), "rolled back"},
 	{regexp.MustCompile(`^vps-deploy: the deploy is live, but the post-deploy probes failed`), "live, probes failed"},
 	{regexp.MustCompile(`^vps-deploy: compose up --wait failed again`), "containers did not start"},
@@ -51,7 +52,9 @@ type journalEvent struct {
 
 // ParseDeployments reads the release tree's switch history and the deploy
 // journal (journalctl -o json for auto-deploy.service and vps-deploy), and
-// joins each switch to the outcome logged within 30 minutes of it.
+// joins each switch to the engine's own record of that deploy. Without one,
+// it takes the outcome logged within 30 minutes and before the next switch: a
+// later release's success is never an earlier one's.
 func ParseDeployments(historyPath, journalPath string, publishReleases bool, now time.Time) (*snapshot.Deployments, error) {
 	d := &snapshot.Deployments{
 		Schema:      snapshot.Schema,
@@ -107,7 +110,12 @@ func ParseDeployments(historyPath, journalPath string, publishReleases bool, now
 	if len(switches) > MaxDeployments {
 		switches = switches[:MaxDeployments]
 	}
-	for _, s := range switches {
+	records := deployRecords(filepath.Join(filepath.Dir(historyPath), "journal"))
+	for i, s := range switches {
+		end := s.at.Add(30 * time.Minute)
+		if i > 0 && switches[i-1].at.Before(end) {
+			end = switches[i-1].at
+		}
 		dep := snapshot.Deployment{
 			At:           s.at.UTC().Format(time.RFC3339),
 			Outcome:      "outcome not recorded",
@@ -117,7 +125,7 @@ func ParseDeployments(historyPath, journalPath string, publishReleases bool, now
 			dep.Release = snapshot.S(s.rel[:12])
 		}
 		for _, e := range events {
-			if !e.at.Before(s.at.Add(-2*time.Minute)) && e.at.Before(s.at.Add(30*time.Minute)) {
+			if !e.at.Before(s.at) && e.at.Before(end) {
 				dep.Outcome = e.outcome
 				dep.SitesAnswered = e.sites
 				break
@@ -126,9 +134,74 @@ func ParseDeployments(historyPath, journalPath string, publishReleases bool, now
 		if journalPath == "" {
 			dep.Outcome = "outcome not collected"
 		}
+		for _, r := range records {
+			// The history's times are whole seconds.
+			if r.NewHead == s.rel && r.Switched && !s.at.Before(r.Started.Truncate(time.Second)) && !s.at.After(r.Updated) {
+				dep.Outcome = r.outcome()
+			}
+		}
+		if dep.Outcome != "live, probes passed" {
+			dep.SitesAnswered = nil
+		}
 		d.Deployments = append(d.Deployments, dep)
 	}
 	return d, nil
+}
+
+// deployRecord is the part read of the deploy engine's record of one deploy
+// (Machine, deployd/internal/journal): one JSON file for each.
+type deployRecord struct {
+	Started  time.Time `json:"started"`
+	Updated  time.Time `json:"updated"`
+	State    string    `json:"state"`
+	NewHead  string    `json:"new_head"`
+	Switched bool      `json:"switched"`
+	HooksRun bool      `json:"hooks_run"`
+	StackUp  bool      `json:"stack_up"`
+	ExitCode int       `json:"exit_code"`
+}
+
+// The engine's exit codes for a release that is live although a check failed.
+const (
+	exitLiveChecksFailed  = 6
+	exitLiveNotRolledBack = 8
+)
+
+// outcome is how the deploy of NewHead ended, in the published words.
+func (r deployRecord) outcome() string {
+	switch {
+	case r.State == "committed", r.State == "failed" && r.ExitCode == 0:
+		// The engine keeps "failed" when only its own record could not be closed.
+		return "live, probes passed"
+	case r.State == "rolled-back":
+		return "rolled back"
+	case r.State != "failed" && r.State != "interrupted" && r.State != "needs-attention":
+		return "outcome not recorded" // still running
+	case r.HooksRun && !r.StackUp:
+		return "containers did not start"
+	case r.StackUp && (r.ExitCode == exitLiveChecksFailed || r.ExitCode == exitLiveNotRolledBack):
+		return "live, probes failed"
+	}
+	return "the deploy did not finish"
+}
+
+const maxDeployRecords = 200
+
+// deployRecords reads the engine's records. One that cannot be read is left
+// out, and its deploy then has only what the log says.
+func deployRecords(dir string) []deployRecord {
+	entries, _ := os.ReadDir(dir)
+	var out []deployRecord
+	for _, e := range entries {
+		if len(out) >= maxDeployRecords || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		var r deployRecord
+		if data, err := bounded.ReadFile(filepath.Join(dir, e.Name()), 2<<20); err == nil && json.Unmarshal(data, &r) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func readJournal(path string) ([]journalEvent, error) {
