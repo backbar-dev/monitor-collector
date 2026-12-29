@@ -30,7 +30,7 @@ Read the [Backbar engineering handbook](https://github.com/backbar-dev/engineeri
 | Lynis and Docker host benchmark | the folder of Machine's weekly host audit; read only while `publish.details` is on | `assurance/lynis/<run_id>.json`, `assurance/docker-host/<run_id>.json` |
 | Live-state checks | the output of `scripts/cis/live-state.sh`, saved to a file | `assurance/live-state/<run_id>.json` |
 | Conformance | `/var/lib/vps-conformance/last.json` (`vps-conformance --notify`) | `assurance/conformance/<run_id>.json` |
-| Deploys | `/var/lib/vps-deploy/history` and the deploy journal, exported as JSON by the unit | `deployments.json` |
+| Deploys | `/var/lib/vps-deploy/history`, the deploy engine's own record of each deploy in `/var/lib/vps-deploy/journal`, and the deploy log, exported as JSON by the unit | `deployments.json` |
 | Backup freshness | `/var/lib/vps-backup/success/<service>` | `summary.json`, only when the operator publishes it |
 
 | Scheduled jobs | the scaffold's job records, `/var/lib/vps-notify/job-results/<unit>.json`, for backups, backup checks, restore drills, host maintenance, security updates and the scans | `timeline.json` |
