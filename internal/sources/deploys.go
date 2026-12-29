@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,6 +44,40 @@ var journalOutcomes = []struct {
 	{regexp.MustCompile(`^vps-deploy: the deploy is live, but the post-deploy probes failed`), "live, probes failed"},
 	{regexp.MustCompile(`^vps-deploy: compose up --wait failed again`), "containers did not start"},
 	{regexp.MustCompile(`^vps-deploy: [0-9a-f]{7} is already deployed; recreating its containers\.$`), "recreated"},
+	{regexp.MustCompile(`^vps-deploy-probes: \d{1,3} probe\(s\) failed:`), probesFailed},
+	{regexp.MustCompile(`^vps-deployd?: the (?:rollback to [0-9a-f]{7} did not come up|switch back to [0-9a-f]{7} failed)`), rollbackFailed},
+}
+
+// What the log says of a rollback after it began. Neither is an outcome by
+// itself: a deploy whose probes fail may still be rolled back.
+const (
+	probesFailed   = "probes failed"
+	rollbackFailed = "rollback failed"
+
+	rolledBack       = "rolled back"
+	rolledBackFailed = "rolled back, probes failed"
+	notRecorded      = "outcome not recorded"
+)
+
+// logged is the outcome that the log gives for a deploy between two times.
+func logged(events []journalEvent, from, to time.Time) (outcome string, sites *int) {
+	for _, e := range events {
+		if e.at.Before(from) || !e.at.Before(to) {
+			continue
+		}
+		switch {
+		case outcome == rolledBack && e.outcome == probesFailed:
+			return rolledBackFailed, nil
+		case outcome == rolledBack && e.outcome == rollbackFailed:
+			return "the deploy did not finish", nil
+		case outcome == "" && e.outcome != probesFailed && e.outcome != rollbackFailed:
+			if e.outcome != rolledBack {
+				return e.outcome, e.sites
+			}
+			outcome = rolledBack
+		}
+	}
+	return outcome, nil
 }
 
 type journalEvent struct {
@@ -118,26 +154,25 @@ func ParseDeployments(historyPath, journalPath string, publishReleases bool, now
 		}
 		dep := snapshot.Deployment{
 			At:           s.at.UTC().Format(time.RFC3339),
-			Outcome:      "outcome not recorded",
+			Outcome:      notRecorded,
 			Interruption: snapshot.Gap(snapshot.NotMeasured, "s", "load probe", "No load probe ran during this deploy."),
 		}
 		if publishReleases {
 			dep.Release = snapshot.S(s.rel[:12])
 		}
-		for _, e := range events {
-			if !e.at.Before(s.at) && e.at.Before(end) {
-				dep.Outcome = e.outcome
-				dep.SitesAnswered = e.sites
-				break
-			}
+		said, sites := logged(events, s.at, end)
+		if said != "" {
+			dep.Outcome, dep.SitesAnswered = said, sites
 		}
 		if journalPath == "" {
 			dep.Outcome = "outcome not collected"
 		}
-		for _, r := range records {
-			// The history's times are whole seconds.
-			if r.NewHead == s.rel && r.Switched && !s.at.Before(r.Started.Truncate(time.Second)) && !s.at.After(r.Updated) {
-				dep.Outcome = r.outcome()
+		if r := recordOf(records, s.at, s.rel); r != nil {
+			dep.Outcome = r.outcome()
+			// The engine records the rollback, and only the log how the
+			// probes of the release before it ended.
+			if dep.Outcome == rolledBack && said == rolledBackFailed {
+				dep.Outcome = said
 			}
 		}
 		if dep.Outcome != "live, probes passed" {
@@ -159,6 +194,31 @@ type deployRecord struct {
 	HooksRun bool      `json:"hooks_run"`
 	StackUp  bool      `json:"stack_up"`
 	ExitCode int       `json:"exit_code"`
+	// unread is a record that exists and could not be read. Started is then
+	// from its name.
+	unread bool
+}
+
+// recordOf is the record of the deploy that switched to rel at the given time,
+// or nil when the engine kept none. When the newest record begun by then could
+// not be read, it is that one: the log may show an earlier step as a success.
+func recordOf(newestFirst []deployRecord, at time.Time, rel string) *deployRecord {
+	began := false
+	for i := range newestFirst {
+		r := &newestFirst[i]
+		// The history's times are whole seconds.
+		if at.Before(r.Started.Truncate(time.Second)) {
+			continue
+		}
+		if r.unread && !began {
+			return r
+		}
+		began = true
+		if !r.unread && r.NewHead == rel && r.Switched && !at.After(r.Updated) {
+			return r
+		}
+	}
+	return nil
 }
 
 // The engine's exit codes for a release that is live although a check failed.
@@ -170,36 +230,60 @@ const (
 // outcome is how the deploy of NewHead ended, in the published words.
 func (r deployRecord) outcome() string {
 	switch {
+	case r.unread:
+		return notRecorded
 	case r.State == "committed", r.State == "failed" && r.ExitCode == 0:
 		// The engine keeps "failed" when only its own record could not be closed.
 		return "live, probes passed"
 	case r.State == "rolled-back":
-		return "rolled back"
+		return rolledBack
 	case r.State != "failed" && r.State != "interrupted" && r.State != "needs-attention":
-		return "outcome not recorded" // still running
-	case r.HooksRun && !r.StackUp:
+		return notRecorded // still running
+	case r.State == "failed" && r.HooksRun && !r.StackUp:
 		return "containers did not start"
 	case r.StackUp && (r.ExitCode == exitLiveChecksFailed || r.ExitCode == exitLiveNotRolledBack):
 		return "live, probes failed"
 	}
+	// The link was switched and a later step failed, or the run was cut short:
+	// a deploy hook that failed starts no container of the new release, and a
+	// rollback that did not come up leaves it open which release runs.
 	return "the deploy did not finish"
 }
 
 const maxDeployRecords = 200
 
-// deployRecords reads the engine's records. One that cannot be read is left
-// out, and its deploy then has only what the log says.
+// recordNameRe is the name of a record: when its deploy began, and a random part.
+var recordNameRe = regexp.MustCompile(`^(\d{8}T\d{6}Z)-[0-9a-f]{1,32}\.json$`)
+
+// deployRecords reads the engine's newest records, the newest first. One that
+// cannot be read, and the ones too old to be read, are marked as unread.
 func deployRecords(dir string) []deployRecord {
-	entries, _ := os.ReadDir(dir)
+	entries, err := os.ReadDir(dir) // sorted by name, so by time
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // a server without the engine
+		}
+		return []deployRecord{{unread: true}}
+	}
 	var out []deployRecord
-	for _, e := range entries {
-		if len(out) >= maxDeployRecords || filepath.Ext(e.Name()) != ".json" {
+	for i := len(entries) - 1; i >= 0; i-- {
+		m := recordNameRe.FindStringSubmatch(entries[i].Name())
+		if m == nil {
 			continue
 		}
-		var r deployRecord
-		if data, err := bounded.ReadFile(filepath.Join(dir, e.Name()), 2<<20); err == nil && json.Unmarshal(data, &r) == nil {
-			out = append(out, r)
+		began, err := time.Parse("20060102T150405Z", m[1])
+		if err != nil {
+			continue
 		}
+		if len(out) >= maxDeployRecords {
+			return append(out, deployRecord{Started: time.Time{}, unread: true})
+		}
+		var r deployRecord
+		data, err := bounded.ReadFile(filepath.Join(dir, entries[i].Name()), 2<<20)
+		if err != nil || json.Unmarshal(data, &r) != nil || r.Started.IsZero() || r.State == "" {
+			r = deployRecord{Started: began, unread: true}
+		}
+		out = append(out, r)
 	}
 	return out
 }

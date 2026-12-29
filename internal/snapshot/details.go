@@ -344,12 +344,14 @@ type Hardening struct {
 	Seccomp             string   `json:"seccomp"`
 }
 
-// ResultRef is one result that differs between two runs.
+// ResultRef is one result that differs between two runs. Service names the
+// container that a container's check looked at.
 type ResultRef struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Was   string `json:"was,omitempty"`
-	Now   string `json:"now,omitempty"`
+	ID      string `json:"id"`
+	Service string `json:"service,omitempty"`
+	Title   string `json:"title"`
+	Was     string `json:"was,omitempty"`
+	Now     string `json:"now,omitempty"`
 }
 
 // Change is what differs between a suite's newest run and the one before.
@@ -362,29 +364,38 @@ type Change struct {
 }
 
 // Compare lists the results that differ between two runs. prev may be nil.
-func Compare(prev, cur *Run) *Change {
+// The containers' checks have the same IDs for each service, so a result is
+// known by both. texts, which may be nil, returns the suite's catalogue: a check
+// that it leaves out was not removed, because it is listed there.
+func Compare(prev, cur *Run, texts func() *CheckCatalogue) *Change {
 	c := &Change{Changed: []ResultRef{}, Added: []ResultRef{}, Removed: []ResultRef{}}
 	if prev == nil || cur == nil {
 		return c
 	}
 	c.SinceRunID, c.Since = S(prev.RunID), prev.Completed
-	was := make(map[string]Result, len(prev.Results))
+	type key struct{ service, id string }
+	was := make(map[key]Result, len(prev.Results))
 	for _, r := range prev.Results {
-		was[r.ID] = r
+		was[key{r.Service, r.ID}] = r
 	}
 	for _, r := range cur.Results {
-		p, ok := was[r.ID]
-		delete(was, r.ID)
+		k := key{r.Service, r.ID}
+		p, ok := was[k]
+		delete(was, k)
 		switch {
 		case !ok:
-			c.Added = append(c.Added, ResultRef{ID: r.ID, Title: r.Title, Now: r.Result})
+			c.Added = append(c.Added, ResultRef{ID: r.ID, Service: r.Service, Title: r.Title, Now: r.Result})
 		case p.Result != r.Result:
-			c.Changed = append(c.Changed, ResultRef{ID: r.ID, Title: r.Title, Was: p.Result, Now: r.Result})
+			c.Changed = append(c.Changed, ResultRef{ID: r.ID, Service: r.Service, Title: r.Title, Was: p.Result, Now: r.Result})
 		}
 	}
+	var left *CheckCatalogue
+	if len(was) > 0 && texts != nil {
+		left = texts()
+	}
 	for _, r := range prev.Results {
-		if _, gone := was[r.ID]; gone {
-			c.Removed = append(c.Removed, ResultRef{ID: r.ID, Title: r.Title, Was: r.Result})
+		if _, gone := was[key{r.Service, r.ID}]; gone && !left.Without(r.ID) {
+			c.Removed = append(c.Removed, ResultRef{ID: r.ID, Service: r.Service, Title: r.Title, Was: r.Result})
 		}
 	}
 	return c

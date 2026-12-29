@@ -79,6 +79,8 @@ func (s Source) HealthReader() func(host.Container) Health {
 			}
 			end, err := time.Parse(time.RFC3339Nano, r.IdentityAt)
 			switch {
+			case r.Identity == "" && r.Health == "starting":
+				h.IdentityReason = "The app's first health check has not finished yet."
 			case r.Identity != "off" && r.Identity != "warn" && r.Identity != "enforce":
 				h.IdentityReason = "The app does not report this."
 			case err != nil || end.Year() < 2000 || end.After(at.Add(time.Minute)):

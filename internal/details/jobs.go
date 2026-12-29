@@ -153,6 +153,27 @@ func (s Source) jobResult(j *snapshot.Job) {
 	}
 }
 
+// Due is when each scheduled service runs next, as Unix seconds. ok is false
+// when the server has no record of its timers.
+func (s Source) Due() (next map[string]int64, ok bool) {
+	var rec statusRecord
+	if _, err := s.readRecord(statusFile, &rec); err != nil {
+		return nil, false
+	}
+	next = map[string]int64{}
+	for _, t := range rec.Timers {
+		next[t.Unit] = t.Next
+	}
+	return next, true
+}
+
+// LastFailed reports whether the last run of a job failed.
+func (s Source) LastFailed(unit string) bool {
+	j := snapshot.Job{Unit: unit}
+	s.jobResult(&j)
+	return j.LastResult == "failed"
+}
+
 // Live are the summary's figures from the status record: failed units, and
 // addresses that fail2ban keeps out.
 func (s Source) Live() (failed, bannedNow, bannedTotal snapshot.Metric) {

@@ -22,7 +22,7 @@ const (
 )
 
 // relPathRe is the shape of every path inside a snapshot.
-var relPathRe = regexp.MustCompile(`^(?:[a-z]+\.json|assurance/index\.json|assurance/[a-z0-9-]+/[A-Za-z0-9-]+\.json|records/index\.json|records/[a-z0-9][a-z0-9._-]{2,119}\.json)$`)
+var relPathRe = regexp.MustCompile(`^(?:[a-z]+\.json|assurance/index\.json|assurance/[a-z0-9-]+/[A-Za-z0-9-]+\.json|catalogue/[a-z-]+\.json|records/index\.json|records/[a-z0-9][a-z0-9._-]{2,119}\.json)$`)
 
 // Builder collects the encoded files of one snapshot.
 type Builder struct {
@@ -121,6 +121,10 @@ func (b *Builder) Add(rel string, v any) error {
 	if b.count() >= MaxFiles {
 		return fmt.Errorf("snapshot: more than %d files", MaxFiles)
 	}
+	check := b.guard.Check
+	if _, ok := v.(*CheckCatalogue); ok {
+		check = b.guard.Names
+	}
 	data, err := json.MarshalIndent(v, "", " ")
 	if err != nil {
 		return err
@@ -129,7 +133,7 @@ func (b *Builder) Add(rel string, v any) error {
 	if len(data) > MaxFileBytes {
 		return fmt.Errorf("snapshot: %s is %d bytes, over the %d limit", rel, len(data), MaxFileBytes)
 	}
-	if err := b.guard.Check(data); err != nil {
+	if err := check(data); err != nil {
 		return fmt.Errorf("%s: %w", rel, err)
 	}
 	if b.total+len(data) > MaxSnapshotBytes {

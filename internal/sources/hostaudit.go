@@ -39,7 +39,7 @@ func ParseLynis(path, targetClass string, now time.Time) (*snapshot.Run, error) 
 	if err != nil {
 		return nil, err
 	}
-	var version, index, executed, skipped string
+	var version, index, executed, skipped, began string
 	finished := false
 	var order []string
 	warned, words := map[string]bool{}, map[string][]string{}
@@ -66,6 +66,8 @@ func ParseLynis(path, targetClass string, now time.Time) (*snapshot.Run, error) 
 		switch key {
 		case "lynis_version":
 			version = value
+		case "report_datetime_start":
+			began = value
 		case "finish":
 			finished = value == "true"
 		case "hardening_index":
@@ -92,6 +94,10 @@ func ParseLynis(path, targetClass string, now time.Time) (*snapshot.Run, error) 
 	run := baseRun("lynis", targetClass, "Lynis", sum[:], at, now)
 	if versionRe.MatchString(version) {
 		run.Tool.Version = &version
+	}
+	// Lynis writes the server's own time, without its zone.
+	if start, err := time.ParseInLocation("2006-01-02 15:04:05", began, time.Local); err == nil && !start.After(at) && at.Sub(start) < 6*time.Hour {
+		run.Started = snapshot.S(start.UTC().Format(time.RFC3339))
 	}
 	run.Component = snapshot.Component{Name: "machine"}
 	run.Withheld = DetailWithheld + " A test that only gave a suggestion counts as passed. The completion time is when the report was written."
@@ -130,7 +136,7 @@ func ParseLynis(path, targetClass string, now time.Time) (*snapshot.Run, error) 
 
 // ParseDockerBench reads the JSON of docker-bench-security. INFO and NOTE say
 // that a person has to judge the matter, so those checks are not checked.
-func ParseDockerBench(path, targetClass string, now time.Time) (*snapshot.Run, error) {
+func ParseDockerBench(path, targetClass string, texts *snapshot.CheckCatalogue, now time.Time) (*snapshot.Run, error) {
 	data, err := bounded.ReadFile(path, maxAuditBytes)
 	if err != nil {
 		return nil, err
@@ -180,6 +186,7 @@ func ParseDockerBench(path, targetClass string, now time.Time) (*snapshot.Run, e
 				title = bounded200(m[1])
 			}
 			row := snapshot.Result{ID: r.ID, Title: title, Result: cat, Detail: detail(r.Details)}
+			describe(texts, &row)
 			if r.ID == "1.1.2" {
 				row.Detail = nil // it names accounts
 			}

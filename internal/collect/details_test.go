@@ -526,7 +526,7 @@ func TestDamagedHostAuditSaysWhy(t *testing.T) {
 		if s.Suite == "docker-host" && s.Reason != "The results were not in the expected format." {
 			t.Errorf("%q", s.Reason)
 		}
-		if s.Suite == "lynis" && !strings.Contains(s.Reason, "has not run yet") {
+		if s.Suite == "lynis" && !strings.Contains(s.Reason, "not switched on") {
 			t.Errorf("%q", s.Reason)
 		}
 	}
@@ -571,5 +571,43 @@ func TestHealthIsTheRecordsNeverDockersFile(t *testing.T) {
 	a = app(false, true)
 	if a["identity_check"] != nil || a["health"] != nil || a["health_reason"] != nil || a["identity_reason"] != nil {
 		t.Errorf("without the details: %v", a)
+	}
+}
+
+// The identity mode is the main container's own. Another service of the app
+// may report one, and it is never taken for the app's; nor is the mode of one
+// snapshot carried into the next.
+func TestTheIdentityModeIsNeverBorrowed(t *testing.T) {
+	now := fixedNow
+	main, helper, begun := strings.Repeat("7", 64), strings.Repeat("8", 64), "2026-12-06T09:00:00.5Z"
+	cfg := detailConfig(t, now)
+	cfg.Sources.DockerRoot = t.TempDir()
+	for i := range cfg.Apps {
+		if cfg.Apps[i].Name == "monitor" {
+			cfg.Apps[i].Services = []string{"monitor", "monitor-helper"}
+		}
+	}
+	for id, service := range map[string]string{main: "monitor", helper: "monitor-helper"} {
+		put(t, cfg.Sources.DockerRoot, "containers/"+id+"/config.v2.json", `{"State":{"Running":true,"StartedAt":"`+begun+`"},
+			"Config":{"Labels":{"com.docker.compose.project":"deploy","com.docker.compose.service":"`+service+`"}}}`)
+	}
+	snap := func(at time.Time, mode string) map[string]any {
+		put(t, cfg.Sources.HostRoot, "var/lib/backbar-monitor/host-records/status.json", fmt.Sprintf(`{"schema":"backbar.host-record/1",
+			"time":%d,"timers":[],"failed":[],"every":300,"containers_at":%[1]d,"containers":[
+			{"id":%q,"started":%q,"health":"healthy","identity":%s,"identity_at":%[5]q},
+			{"id":%[6]q,"started":%[3]q,"health":"healthy","identity":"warn","identity_at":%[5]q}]}`,
+			at.Unix()-20, main, begun, mode, at.Add(-30*time.Second).Format(time.RFC3339), helper))
+		return appOf(t, run(t, cfg, at), "monitor")
+	}
+	a := snap(now, `"enforce"`)
+	if ic, _ := a["identity_check"].(map[string]any); ic["mode"] != "enforce" {
+		t.Fatalf("%v", a["identity_check"])
+	}
+	if n := len(a["containers"].([]any)); n != 2 {
+		t.Fatalf("%d containers", n)
+	}
+	a = snap(now.Add(time.Minute), "null")
+	if a["identity_check"] != nil || a["identity_reason"] != "The app does not report this." {
+		t.Errorf("%v %v", a["identity_check"], a["identity_reason"])
 	}
 }

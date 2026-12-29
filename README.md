@@ -28,6 +28,9 @@ Read the [Backbar engineering handbook](https://github.com/backbar-dev/engineeri
 | The CIS exception register | `ansible/cis/rule-map.tsv` and `exception-groups.tsv` in the deployed scaffold | each excepted rule's register section and title |
 | Expected scan results | `/usr/local/lib/vps-scaffold/cis/expected-results.tsv` | an expected failure as an accepted exception |
 | Lynis and Docker host benchmark | the folder of Machine's weekly host audit; read only while `publish.details` is on | `assurance/lynis/<run_id>.json`, `assurance/docker-host/<run_id>.json` |
+| Container policy and SSH audit | the same folder: Machine's check of each running container, and ssh-audit's report; read only while `publish.details` is on | `assurance/container-policy/<run_id>.json`, one row for each container and check, and `assurance/ssh/<run_id>.json`, without the keys' fingerprints |
+| The gateway's tests | a file with GitHub's checks of one commit of Interlock (`gateway_checks`), shown only while that commit runs here, and marked `tested_on: GitHub` | `assurance/gateway/<run_id>.json` |
+| What each check asks for | the release's `ansible/cis/catalogue` (`catalogue`), only with `publish.details` | `catalogue/<suite>.json` |
 | Live-state checks | the output of `scripts/cis/live-state.sh`, saved to a file | `assurance/live-state/<run_id>.json` |
 | Conformance | `/var/lib/vps-conformance/last.json` (`vps-conformance --notify`) | `assurance/conformance/<run_id>.json` |
 | Deploys | `/var/lib/vps-deploy/history`, the deploy engine's own record of each deploy in `/var/lib/vps-deploy/journal`, and the deploy log, exported as JSON by the unit | `deployments.json` |
@@ -60,6 +63,8 @@ each. The newest five snapshots are kept.
     system.json, packages.json, updates.json, jobs.json, vulnerabilities.json
                              only with publish.details; the manifest lists them in
                              optional_files
+    catalogue/<suite>.json   what each check of a suite asks for, why, and how Machine
+                             meets it; optional in the same way
     records/index.json       evidence records (status "not configured" without records_dir)
     records/<id>.json        one backbar.evidence/1 or backbar.cost/1 record
 ```
@@ -341,6 +346,31 @@ severity, each exception its reason, each suite what changed since the run
 before, and each app its containers with their images, hardening and health.
 The summary gains the server's network traffic, the number of addresses that
 fail2ban keeps out, and the number of failed services.
+
+Each suite also has the texts of its checks in `catalogue/<suite>.json`. They
+come with the Machine release, are the same on every server, and are linked from
+one snapshot to the next. Their `source.notice` has to be shown with them. The
+rules that Machine leaves out of the scan are listed there under `left_out` with
+the reason. They were not checked, so they have no result and are in no count.
+The texts explain paths and settings, so of the leak check only the server's own
+names and addresses apply to them; a file that names one is held back. A name of
+letters alone, such as an account called `web`, does not count there, because the
+public text has that word on every server.
+
+Some checks are met only with one of Machine's settings. The release's text then
+has `needs` and `when_off`, and `settings` in the configuration says whether the
+setting is on. The published file has neither field: `met_by` is `switched off`
+where it is off, and null where the configuration does not say.
+
+`change` compares a result by its `service` and its `id`, and each of its rows
+has the `service` in the form that `results[]` has it. A check that moves to
+`left_out` is not listed as removed.
+
+A container's check that the server's owner accepts is an `accepted_exception`,
+and one that could not be carried out is `not_checked`.
+
+An app's `purpose`, `backup` and `identity` are the words of the server's
+inventory. `applies` is null when the inventory does not say.
 
 The collector still starts no program. What only a program can tell (apt,
 systemctl, fail2ban, Trivy) Machine's `vps-monitor-record` writes to

@@ -33,6 +33,18 @@ type App struct {
 	// Role is optional in legacy configs. Explicit roles classify every app
 	// group for the apps-running aggregate.
 	Role string `json:"role,omitempty"`
+	// Purpose says in one sentence what the app is for. Backup and Identity
+	// say whether backups and the signed identity check apply to it.
+	Purpose  string   `json:"purpose,omitempty"`
+	Backup   *Applies `json:"backup,omitempty"`
+	Identity *Applies `json:"identity,omitempty"`
+}
+
+// Applies says whether something concerns an app, and in a sentence why not or
+// how. Applies is null when the server's owner has not said.
+type Applies struct {
+	Applies *bool  `json:"applies"`
+	Note    string `json:"note"`
 }
 
 // UnmarshalJSON distinguishes an omitted role from an explicit empty or null
@@ -98,7 +110,12 @@ type Sources struct {
 	LiveStateTargetClass string  `json:"live_state_target_class"`
 	// HostAudit is the folder of the weekly host audit: Lynis and Docker's
 	// benchmark.
-	HostAudit     string `json:"host_audit,omitempty"`
+	HostAudit string `json:"host_audit,omitempty"`
+	// Catalogue is the folder of the release's texts for each suite, and
+	// GatewayChecks GitHub's checks of the gateway's commit. Both are read
+	// only with the details.
+	Catalogue     string `json:"catalogue,omitempty"`
+	GatewayChecks string `json:"gateway_checks,omitempty"`
 	DeployHistory string `json:"deploy_history"`
 	DeployJournal string `json:"deploy_journal"`
 	SiteApplied   string `json:"site_applied"`
@@ -162,16 +179,20 @@ type Config struct {
 	// GenericAccounts are the scaffold's role accounts (deploy, admin),
 	// named in its public documentation, which the leak check allows.
 	GenericAccounts []string `json:"generic_accounts"`
-	Sources         Sources  `json:"sources"`
-	Publish         Publish  `json:"publish"`
-	Traffic         Traffic  `json:"traffic"`
+	// Settings says which of Machine's own settings are on here, for the
+	// checks whose texts depend on one.
+	Settings map[string]bool `json:"settings,omitempty"`
+	Sources  Sources         `json:"sources"`
+	Publish  Publish         `json:"publish"`
+	Traffic  Traffic         `json:"traffic"`
 }
 
 var (
-	nameRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	labelRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 ,()-]{0,59}$`)
-	suiteRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	hostRe  = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	nameRe     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	sentenceRe = regexp.MustCompile(`^[A-Z][^\x00-\x1f<>]{1,298}\.$`)
+	labelRe    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 ,()-]{0,59}$`)
+	suiteRe    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	hostRe     = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
 // TargetClasses are the only target classes a run may carry.
@@ -260,6 +281,20 @@ func (c *Config) validate() error {
 			explicitRoles++
 		default:
 			return fmt.Errorf("config: app %s: role must be application, infrastructure or observability", a.Name)
+		}
+		for _, s := range []struct {
+			text string
+			on   *Applies
+		}{{a.Purpose, nil}, {"", a.Backup}, {"", a.Identity}} {
+			if s.on != nil {
+				s.text = s.on.Note
+				if s.text == "" && s.on.Applies != nil && !*s.on.Applies {
+					return fmt.Errorf("config: app %s: what does not apply needs a note", a.Name)
+				}
+			}
+			if s.text != "" && !sentenceRe.MatchString(s.text) {
+				return fmt.Errorf("config: app %s: %q is not a plain sentence of at most 300 characters", a.Name, s.text)
+			}
 		}
 		for _, s := range a.Services {
 			if !nameRe.MatchString(s) {
