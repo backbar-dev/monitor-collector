@@ -239,11 +239,14 @@ func (r deployRecord) outcome() string {
 		return rolledBack
 	case r.State != "failed" && r.State != "interrupted" && r.State != "needs-attention":
 		return notRecorded // still running
-	case r.HooksRun && !r.StackUp:
+	case r.State == "failed" && r.HooksRun && !r.StackUp:
 		return "containers did not start"
 	case r.StackUp && (r.ExitCode == exitLiveChecksFailed || r.ExitCode == exitLiveNotRolledBack):
 		return "live, probes failed"
 	}
+	// The link was switched and a later step failed, or the run was cut short:
+	// a deploy hook that failed starts no container of the new release, and a
+	// rollback that did not come up leaves it open which release runs.
 	return "the deploy did not finish"
 }
 

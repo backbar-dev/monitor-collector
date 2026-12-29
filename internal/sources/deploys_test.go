@@ -159,3 +159,22 @@ func TestARollbackInTheLogSaysHowItEnded(t *testing.T) {
 		}
 	}
 }
+
+// Only a run that ended by itself says that the containers did not start. One
+// that was cut short, or that needs a person, leaves it open.
+func TestWhatIsKnownOfADeployThatStopped(t *testing.T) {
+	for _, x := range []struct {
+		r    deployRecord
+		want string
+	}{
+		{deployRecord{State: "failed", HooksRun: true, ExitCode: 8}, "containers did not start"},
+		{deployRecord{State: "failed", ExitCode: 1}, "the deploy did not finish"},
+		{deployRecord{State: "interrupted", HooksRun: true}, "the deploy did not finish"},
+		{deployRecord{State: "needs-attention", HooksRun: true, StackUp: true, ExitCode: 1}, "the deploy did not finish"},
+		{deployRecord{State: "verify", HooksRun: true, StackUp: true}, "outcome not recorded"},
+	} {
+		if got := x.r.outcome(); got != x.want {
+			t.Errorf("%+v: %q, want %q", x.r, got, x.want)
+		}
+	}
+}

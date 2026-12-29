@@ -195,7 +195,7 @@ func (st *State) Deploys(deps *snapshot.Deployments, now time.Time) {
 		case "containers did not start":
 			e.Outcome, e.Reason = Failed, "The new release's containers did not start."
 		case "the deploy did not finish":
-			e.Outcome, e.Reason = Failed, "The new release went live, but a step of the deploy failed."
+			e.Outcome, e.Reason = Failed, "The server switched to the new release, but the deployment stopped before it was complete. Some or all apps may still run the version before it."
 		}
 		if d.Release != nil {
 			e.Release, e.Ref = *d.Release, *d.Release
