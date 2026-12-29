@@ -29,6 +29,7 @@ var JobTitles = map[string]string{
 	"vps-sqlite-watch":             "Check that the apps' databases are sound",
 	"vps-ownership-watch":          "Check who owns the apps' files",
 	"vps-image-age":                "Check that no app has been left on an old version",
+	"vps-host-audit":               "Audit the server and Docker with Lynis and the Docker benchmark",
 	"vps-cis-scan":                 "Measure the server against the CIS benchmark",
 	"vps-container-watch":          "Watch for apps that are unhealthy or keep restarting",
 	"vps-notify-retry":             "Send alerts again that did not go out",

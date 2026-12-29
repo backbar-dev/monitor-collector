@@ -96,12 +96,15 @@ type Sources struct {
 	XCCDF                []XCCDF `json:"xccdf"`
 	LiveState            string  `json:"live_state"`
 	LiveStateTargetClass string  `json:"live_state_target_class"`
-	DeployHistory        string  `json:"deploy_history"`
-	DeployJournal        string  `json:"deploy_journal"`
-	SiteApplied          string  `json:"site_applied"`
-	BackupStamps         string  `json:"backup_stamps"`
-	PasswdFile           string  `json:"passwd_file"`
-	MachineID            string  `json:"machine_id"`
+	// HostAudit is the folder of the weekly host audit: Lynis and Docker's
+	// benchmark.
+	HostAudit     string `json:"host_audit,omitempty"`
+	DeployHistory string `json:"deploy_history"`
+	DeployJournal string `json:"deploy_journal"`
+	SiteApplied   string `json:"site_applied"`
+	BackupStamps  string `json:"backup_stamps"`
+	PasswdFile    string `json:"passwd_file"`
+	MachineID     string `json:"machine_id"`
 	// RecordsDir holds backbar.evidence/1 and backbar.cost/1 records, one
 	// per file, that the operator publishes: drills, benchmarks, costs, the
 	// availability checker's history and security claims.
@@ -198,6 +201,9 @@ func Load(path string) (*Config, error) {
 // LiveStateRecord is where Machine keeps the last live-state output.
 const LiveStateRecord = "/var/lib/backbar-monitor/host-records/live-state.txt"
 
+// HostAudit is where Machine's weekly host audit keeps its results.
+const HostAudit = "/var/lib/vps-notify/host-audit"
+
 // Defaults applies what one setting implies for others.
 func (c *Config) Defaults() {
 	if !c.Publish.Details {
@@ -209,6 +215,9 @@ func (c *Config) Defaults() {
 	}
 	if c.Sources.LiveState == "" {
 		c.Sources.LiveState = filepath.Join(c.Sources.HostRoot, LiveStateRecord)
+	}
+	if c.Sources.HostAudit == "" {
+		c.Sources.HostAudit = filepath.Join(c.Sources.HostRoot, HostAudit)
 	}
 }
 

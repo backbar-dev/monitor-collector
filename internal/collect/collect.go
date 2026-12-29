@@ -72,12 +72,12 @@ var Catalogue = []Suite{
 	{"lynis", "Lynis audit", 8 * 24 * time.Hour,
 		"Lynis is a general security audit for Linux servers.",
 		&snapshot.Repeat{Text: "Anyone can run Lynis on a Linux server.", Command: "sudo lynis audit system", URL: "https://cisofy.com/lynis/"},
-		"Machine runs Lynis only when an administrator starts the audit, and Monitor does not read that report."},
+		"The weekly host audit is not switched on for this server, or it has not run yet."},
 	{"docker-host", "Docker host benchmark", 8 * 24 * time.Hour,
 		"This audit compares Docker's own settings with the Centre for Internet Security's Docker benchmark.",
 		&snapshot.Repeat{Text: "Anyone can run Docker Bench for Security on a Docker server.", Command: "sudo sh docker-bench-security.sh",
 			URL: "https://github.com/docker/docker-bench-security"},
-		"Machine runs the Docker audit only when an administrator starts it, and it keeps no result on the server."},
+		"The weekly host audit is not switched on for this server, or it has not run yet."},
 	{"container-policy", "Container policy", 8 * 24 * time.Hour,
 		"This audit checks that every container runs without needless privileges.",
 		&snapshot.Repeat{Text: "Machine publishes the script. An administrator can run it on any server that Machine set up.",
@@ -422,6 +422,15 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 	targets["conformance"] = cfg.TargetClass
 	try("conformance", src.Conformance != "", src.Conformance, func() (*snapshot.Run, error) {
 		return bind(sources.ParseConformance(src.Conformance, cfg.TargetClass, now))
+	})
+
+	targets["lynis"], targets["docker-host"] = cfg.TargetClass, cfg.TargetClass
+	lynis, bench := filepath.Join(src.HostAudit, sources.LynisReport), filepath.Join(src.HostAudit, sources.DockerBench)
+	try("lynis", src.HostAudit != "", lynis, func() (*snapshot.Run, error) {
+		return sources.ParseLynis(lynis, cfg.TargetClass, now)
+	})
+	try("docker-host", src.HostAudit != "", bench, func() (*snapshot.Run, error) {
+		return sources.ParseDockerBench(bench, cfg.TargetClass, now)
 	})
 
 	b := snapshot.NewBuilder(det.Guard)

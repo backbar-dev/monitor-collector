@@ -108,6 +108,10 @@ func addDetails(b *snapshot.Builder, r *reuse, s details.Source, starts []int64,
 func cleanDetails(r *snapshot.Run, g snapshot.Guard, publish bool) {
 	refused := 0
 	for i := range r.Results {
+		// Docker's benchmark words its own titles.
+		if !g.Text("title", r.Results[i].Title) {
+			r.Results[i].Title = "Check " + r.Results[i].ID
+		}
 		if d := r.Results[i].Detail; d != nil && (!publish || !g.Text("detail", *d)) {
 			r.Results[i].Detail = nil
 			refused++

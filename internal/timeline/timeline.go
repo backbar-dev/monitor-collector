@@ -65,6 +65,7 @@ var Jobs = map[string]string{
 	"vps-host-apply.service":    "host maintenance",
 	"apt-daily-upgrade.service": "security updates",
 	"vuln-scan.service":         "vulnerability scan",
+	"vps-host-audit.service":    "Host audit",
 	"vps-cis-scan.service":      "CIS scan",
 	"vps-conformance.service":   "conformance check",
 }

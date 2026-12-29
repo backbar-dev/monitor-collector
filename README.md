@@ -27,6 +27,7 @@ Read the [Backbar engineering handbook](https://github.com/backbar-dev/engineeri
 | The weekly CIS scan | `/var/lib/vps-notify/cis-scan/results.xml` (`vps-cis-scan`), or a `make cis-scan` report folder | `assurance/cis-host/<run_id>.json` |
 | The CIS exception register | `ansible/cis/rule-map.tsv` and `exception-groups.tsv` in the deployed scaffold | each excepted rule's register section and title |
 | Expected scan results | `/usr/local/lib/vps-scaffold/cis/expected-results.tsv` | an expected failure as an accepted exception |
+| Lynis and Docker host benchmark | the folder of Machine's weekly host audit; read only while `publish.details` is on | `assurance/lynis/<run_id>.json`, `assurance/docker-host/<run_id>.json` |
 | Live-state checks | the output of `scripts/cis/live-state.sh`, saved to a file | `assurance/live-state/<run_id>.json` |
 | Conformance | `/var/lib/vps-conformance/last.json` (`vps-conformance --notify`) | `assurance/conformance/<run_id>.json` |
 | Deploys | `/var/lib/vps-deploy/history` and the deploy journal, exported as JSON by the unit | `deployments.json` |

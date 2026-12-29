@@ -442,3 +442,67 @@ func TestContainerValuesTheGuardRefuses(t *testing.T) {
 		t.Errorf("%s", data)
 	}
 }
+
+// The weekly host audit's results are published with the details, and are not
+// read without them.
+func TestHostAuditIsPublishedWithTheDetails(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		cfg := detailConfig(t, auditTime.Add(time.Hour))
+		cfg.Publish.Details = on
+		dir := t.TempDir()
+		for _, name := range []string{"lynis-report.dat", "docker-bench.json"} {
+			data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "evidence", "host-audit", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(filepath.Join(dir, name), auditTime, auditTime); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if on {
+			cfg.Sources.HostAudit = dir
+		}
+		out, err := Run(cfg, Options{Now: func() time.Time { return auditTime.Add(time.Hour) }, Sleep: func(time.Duration) {}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var idx snapshot.Index
+		readJSON(t, filepath.Join(out, "assurance", "index.json"), &idx)
+		for _, s := range idx.Suites {
+			if s.Suite != "lynis" && s.Suite != "docker-host" {
+				continue
+			}
+			if !on {
+				if s.Status != "not yet checked" {
+					t.Errorf("off: %+v", s)
+				}
+				continue
+			}
+			if s.LastSuccess == nil {
+				t.Fatalf("%s: %+v", s.Suite, s.LastAttempt)
+			}
+			var run snapshot.Run
+			readJSON(t, filepath.Join(out, s.LastSuccess.Path), &run)
+			rows := map[string]snapshot.Result{}
+			for _, r := range run.Results {
+				rows[r.ID] = r
+			}
+			if s.Suite == "lynis" {
+				w, g := rows["PKGS-7392"], rows["KRNL-5820"]
+				if run.Score.Numerator != 61 || w.Result != snapshot.Fail || !strings.HasPrefix(*w.Detail, "Warning: Found one or more vulnerable packages. Suggestion: Update ") ||
+					g.Result != snapshot.Pass || !strings.HasPrefix(*g.Detail, "Suggestion: ") || run.Counts.NotApplicable == 0 {
+					t.Errorf("%+v %+v %q %q", run.Score, run.Counts, *w.Detail, *g.Detail)
+				}
+			} else if rows["1.1.2"].Detail != nil || rows["5.2"].Result != snapshot.Fail || *rows["5.2"].Detail != "Containers with no AppArmorProfile: app1" ||
+				rows["1.1.12"].Title != "Ensure auditing is configured for Dockerfiles and directories - /etc/containerd/config.toml" ||
+				run.Counts != (snapshot.Counts{Pass: 50, Fail: 29, NotChecked: 38}) {
+				t.Errorf("%+v %+v", run.Counts, rows["1.1.12"])
+			}
+		}
+	}
+}
+
+var auditTime = time.Date(2026, 12, 29, 1, 31, 5, 0, time.UTC)
