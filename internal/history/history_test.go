@@ -63,7 +63,7 @@ func TestRunsTieBreakOnCollection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	runs := a.Runs("cis-host", time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC))
+	runs := a.Entries("cis-host", time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC))
 	if len(runs) != 2 || runs[0].RunID != "cis-host-2026-12-06T10-31-05Z-111111" {
 		t.Errorf("newest is %s", runs[0].RunID)
 	}

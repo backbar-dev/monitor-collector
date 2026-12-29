@@ -29,11 +29,84 @@ type Builder struct {
 	guard Guard
 	files map[string][]byte
 	total int
+	// optional are the files the manifest lists apart.
+	optional map[string]bool
+	// Files whose source has not changed are linked from the snapshot
+	// published before instead of being encoded, checked and written again.
+	prev  string            // that snapshot's folder
+	known map[string]Cached // what it holds, from the private state
+	links map[string]Cached
+	keys  map[string]string
+}
+
+// Cached is a published file that can be used again while its key, which
+// names everything it was built from, stays the same.
+type Cached struct {
+	Key    string `json:"key"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
 }
 
 // NewBuilder returns a builder that runs every file through guard.
 func NewBuilder(guard Guard) *Builder {
-	return &Builder{guard: guard, files: map[string][]byte{}}
+	return &Builder{guard: guard, files: map[string][]byte{}, optional: map[string]bool{},
+		links: map[string]Cached{}, keys: map[string]string{}}
+}
+
+// Guard is the leak check the builder uses.
+func (b *Builder) Guard() Guard { return b.guard }
+
+// Previous names the snapshot published before and what the state says of
+// its files.
+func (b *Builder) Previous(dir string, known map[string]Cached) { b.prev, b.known = dir, known }
+
+// Reuse takes rel from the snapshot published before when it was built under
+// the same key, and reports whether it did.
+func (b *Builder) Reuse(rel, key string) bool {
+	c, ok := b.known[rel]
+	if !ok || b.prev == "" || c.Key != key || !relPathRe.MatchString(rel) || b.has(rel) || b.count() >= MaxFiles {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(b.prev, rel))
+	if err != nil || !info.Mode().IsRegular() || info.Size() != c.Size || b.total+int(c.Size) > MaxSnapshotBytes {
+		return false
+	}
+	b.links[rel] = c
+	b.total += int(c.Size)
+	return true
+}
+
+// AddKeyed is Add for a file that later runs may reuse under key.
+func (b *Builder) AddKeyed(rel, key string, v any) error {
+	if err := b.Add(rel, v); err != nil {
+		return err
+	}
+	b.keys[rel] = key
+	return nil
+}
+
+// Optional marks rel as a file the manifest lists apart.
+func (b *Builder) Optional(rel string) { b.optional[rel] = true }
+
+func (b *Builder) has(rel string) bool {
+	_, file := b.files[rel]
+	_, link := b.links[rel]
+	return file || link
+}
+
+func (b *Builder) count() int { return len(b.files) + len(b.links) }
+
+// Published is what the next run may reuse.
+func (b *Builder) Published() map[string]Cached {
+	out := map[string]Cached{}
+	for rel, c := range b.links {
+		out[rel] = c
+	}
+	for rel, key := range b.keys {
+		sum := sha256.Sum256(b.files[rel])
+		out[rel] = Cached{Key: key, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(b.files[rel]))}
+	}
+	return out
 }
 
 // Add encodes v as the file at rel, refusing a bad path, an oversized file or
@@ -42,10 +115,10 @@ func (b *Builder) Add(rel string, v any) error {
 	if !relPathRe.MatchString(rel) || rel == "manifest.json" {
 		return fmt.Errorf("snapshot: refusing file name %q", rel)
 	}
-	if _, dup := b.files[rel]; dup {
+	if b.has(rel) {
 		return fmt.Errorf("snapshot: %s added twice", rel)
 	}
-	if len(b.files) >= MaxFiles {
+	if b.count() >= MaxFiles {
 		return fmt.Errorf("snapshot: more than %d files", MaxFiles)
 	}
 	data, err := json.MarshalIndent(v, "", " ")
@@ -59,10 +132,10 @@ func (b *Builder) Add(rel string, v any) error {
 	if err := b.guard.Check(data); err != nil {
 		return fmt.Errorf("%s: %w", rel, err)
 	}
-	b.total += len(data)
-	if b.total > MaxSnapshotBytes {
+	if b.total+len(data) > MaxSnapshotBytes {
 		return fmt.Errorf("snapshot: over %d bytes in all", MaxSnapshotBytes)
 	}
+	b.total += len(data)
 	b.files[rel] = data
 	return nil
 }
@@ -108,20 +181,40 @@ func (b *Builder) Publish(outDir string, now time.Time, collector string, keep i
 		return "", err
 	}
 
-	names := make([]string, 0, len(b.files))
+	names := make([]string, 0, b.count())
 	for n := range b.files {
+		names = append(names, n)
+	}
+	for n := range b.links {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 	man := Manifest{Schema: ManifestSchema, Kind: KindManifest, RunSchema: Schema,
 		GeneratedAt: now.UTC().Format(time.RFC3339), Collector: collector}
 	for _, n := range names {
-		data := b.files[n]
-		if err := writeFile(filepath.Join(tmp, n), data); err != nil {
-			return "", err
+		var f ManifestFile
+		if c, ok := b.links[n]; ok {
+			dst := filepath.Join(tmp, n)
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return "", err
+			}
+			if err := os.Link(filepath.Join(b.prev, n), dst); err != nil {
+				return "", err
+			}
+			f = ManifestFile{Path: n, SHA256: c.SHA256, Size: c.Size}
+		} else {
+			data := b.files[n]
+			if err := writeFile(filepath.Join(tmp, n), data); err != nil {
+				return "", err
+			}
+			sum := sha256.Sum256(data)
+			f = ManifestFile{Path: n, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}
 		}
-		sum := sha256.Sum256(data)
-		man.Files = append(man.Files, ManifestFile{Path: n, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))})
+		if b.optional[n] {
+			man.OptionalFiles = append(man.OptionalFiles, f)
+		} else {
+			man.Files = append(man.Files, f)
+		}
 	}
 	mdata, err := json.MarshalIndent(man, "", " ")
 	if err != nil {

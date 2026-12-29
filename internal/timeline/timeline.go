@@ -65,6 +65,7 @@ var Jobs = map[string]string{
 	"vps-host-apply.service":    "host maintenance",
 	"apt-daily-upgrade.service": "security updates",
 	"vuln-scan.service":         "vulnerability scan",
+	"vps-host-audit.service":    "Host audit",
 	"vps-cis-scan.service":      "CIS scan",
 	"vps-conformance.service":   "conformance check",
 }
@@ -75,9 +76,9 @@ var InterventionKinds = map[string]bool{
 	"rollback-by-hand": true, "site-play": true, "site-lock-force": true, "unclean-boot": true,
 }
 
-// jobReason is the fixed sentence for a failed run, chosen by systemd's
+// JobReason is the fixed sentence for a failed run, chosen by systemd's
 // result alone; the job's own failure text is never used.
-func jobReason(result string) string {
+func JobReason(result string) string {
 	switch result {
 	case "exit-code":
 		return "The job ended with an error."
@@ -229,7 +230,7 @@ func (st *State) Jobs(dir string, now time.Time) bool {
 		}
 		e := Stored{ID: eventID("job", unit, strconv.FormatInt(r.LastAttempt, 10)), At: at, Kind: kind, EvKind: "job record", Outcome: Succeeded}
 		if r.Result != "success" {
-			e.Outcome, e.Reason = Failed, jobReason(r.Result)
+			e.Outcome, e.Reason = Failed, JobReason(r.Result)
 		}
 		st.add(e, now)
 	}

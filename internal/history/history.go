@@ -62,6 +62,10 @@ type State struct {
 	CPUTotal uint64                  `json:"cpu_total"`
 	CPUAt    int64                   `json:"cpu_at"`
 	Cost     *snapshot.CollectorCost `json:"cost"`
+	// The network counters of the last run, for the rate since then.
+	NetReceived uint64 `json:"net_received,omitempty"`
+	NetSent     uint64 `json:"net_sent,omitempty"`
+	NetAt       int64  `json:"net_at,omitempty"`
 }
 
 const stateVersion = 1

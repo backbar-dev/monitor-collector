@@ -152,6 +152,9 @@ func describeApp(cfg *config.Config, a config.App, mine []host.Container, app *s
 	}
 	app.Version = appVersion(c, cfg.Publish.ReleaseIDs)
 	app.Limits = appLimits(c, stamp)
+	if cfg.Publish.Details {
+		describeContainers(c, mine, app)
+	}
 	now, _ := time.Parse(time.RFC3339, stamp)
 	switch {
 	case !c.Running:
