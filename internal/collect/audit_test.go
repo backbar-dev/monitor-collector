@@ -236,3 +236,27 @@ func TestTheOwnersWordsAboutAnApp(t *testing.T) {
 		}
 	}
 }
+
+// Texts may be shown only with their licence, so a file without one is not
+// published, and its suite names none.
+func TestTextsWithoutALicenceNoticeAreRefused(t *testing.T) {
+	cfg := auditConfig(t)
+	p := filepath.Join(cfg.Sources.Catalogue, "ssh.json")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c snapshot.CheckCatalogue
+	if err := json.Unmarshal(data, &c); err != nil || c.Source.Notice == "" {
+		t.Fatal(err, "the fixture has no notice")
+	}
+	c.Source.Notice = ""
+	data, _ = json.Marshal(c)
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	all := suites(t, run(t, cfg, auditTime.Add(time.Hour)))
+	if all["ssh"].Catalogue != "" || all["ssh"].LastSuccess == nil || all["container-policy"].Catalogue == "" {
+		t.Errorf("%+v", all["ssh"])
+	}
+}

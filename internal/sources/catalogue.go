@@ -39,6 +39,9 @@ func LoadCatalogue(dir, suite string) (*snapshot.CheckCatalogue, error) {
 	if c.Schema != CatalogueSchema || c.Suite != suite || len(c.Checks) == 0 || len(c.Checks) > MaxRules {
 		return nil, fmt.Errorf("%w: these are not the texts of %s", ErrMalformed, suite)
 	}
+	if c.Source.Licence == "" || c.Source.Notice == "" {
+		return nil, fmt.Errorf("%w: the texts of %s have no licence notice", ErrMalformed, suite)
+	}
 	for _, l := range c.LeftOut {
 		if _, both := c.Checks[l.ID]; both || l.Reason == "" {
 			return nil, fmt.Errorf("%w: %s is left out and checked, or has no reason", ErrMalformed, l.ID)
