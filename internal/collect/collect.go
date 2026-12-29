@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/backbar-dev/monitor-collector/internal/config"
+	"github.com/backbar-dev/monitor-collector/internal/details"
 	"github.com/backbar-dev/monitor-collector/internal/history"
 	"github.com/backbar-dev/monitor-collector/internal/host"
 	"github.com/backbar-dev/monitor-collector/internal/snapshot"
@@ -41,16 +42,51 @@ type Suite struct {
 	ID    string
 	Title string
 	Every time.Duration
+	// About says what the check is, Repeat how a reader can repeat it, and
+	// Reason why a server has no result where Machine does not keep one.
+	About  string
+	Repeat *snapshot.Repeat
+	Reason string
 }
+
+const machineBlob = "https://github.com/backbar-dev/machine/blob/main/"
 
 // Catalogue is the fixed list of suites, in the order pages show them.
 var Catalogue = []Suite{
-	{"cis-host", "Ubuntu CIS host", 8 * 24 * time.Hour},
-	{"live-state", "Live-state checks", 8 * 24 * time.Hour},
-	{"conformance", "Scaffold conformance", 8 * 24 * time.Hour},
-	{"docker-host", "Docker host benchmark", 8 * 24 * time.Hour},
-	{"container-policy", "Container policy", 8 * 24 * time.Hour},
-	{"gateway", "Authentication (Interlock)", 8 * 24 * time.Hour},
+	{"cis-host", "Ubuntu CIS host", 8 * 24 * time.Hour,
+		"OpenSCAP compares the server with the Centre for Internet Security's Level 2 benchmark for Ubuntu 24.04, one rule at a time.",
+		&snapshot.Repeat{Text: "Anyone can run the same scan on an Ubuntu 24.04 server. OpenSCAP and the ComplianceAsCode rules are free, and Machine publishes the tailoring file that names the accepted exceptions.",
+			Command: "oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_cis_level2_server_cloud_vps --tailoring-file ssg-ubuntu2404-tailoring.xml --results results.xml ssg-ubuntu2404-ds.xml",
+			URL:     machineBlob + "docs/06-auditing.md"},
+		"The weekly scan is not switched on for this server, or it has not run yet."},
+	{"live-state", "Live-state checks", 8 * 24 * time.Hour,
+		"These checks read what is in force on the running server, not only what its files say.",
+		&snapshot.Repeat{Text: "Machine publishes the script. An administrator can run it on any server that Machine set up.",
+			Command: "sudo bash scripts/cis/live-state.sh", URL: machineBlob + "scripts/cis/live-state.sh"},
+		"The server has not recorded the result of these checks yet."},
+	{"conformance", "Machine conformance", 8 * 24 * time.Hour,
+		"This check confirms that every scheduled job Machine expects is installed, switched on and on time, and that the server's settings match its Machine release.",
+		&snapshot.Repeat{Text: "An administrator can run the check on any server that Machine set up.",
+			Command: "sudo vps-conformance", URL: machineBlob + "scripts/host/vps-conformance.py"},
+		"The weekly check has not run yet."},
+	{"lynis", "Lynis audit", 8 * 24 * time.Hour,
+		"Lynis is a general security audit for Linux servers.",
+		&snapshot.Repeat{Text: "Anyone can run Lynis on a Linux server.", Command: "sudo lynis audit system", URL: "https://cisofy.com/lynis/"},
+		"Machine runs Lynis only when an administrator starts the audit, and Monitor does not read that report."},
+	{"docker-host", "Docker host benchmark", 8 * 24 * time.Hour,
+		"This audit compares Docker's own settings with the Centre for Internet Security's Docker benchmark.",
+		&snapshot.Repeat{Text: "Anyone can run Docker Bench for Security on a Docker server.", Command: "sudo sh docker-bench-security.sh",
+			URL: "https://github.com/docker/docker-bench-security"},
+		"Machine runs the Docker audit only when an administrator starts it, and it keeps no result on the server."},
+	{"container-policy", "Container policy", 8 * 24 * time.Hour,
+		"This audit checks that every container runs without needless privileges.",
+		&snapshot.Repeat{Text: "Machine publishes the script. An administrator can run it on any server that Machine set up.",
+			Command: "ansible-playbook scaffold/ansible/audit-compose.yml", URL: machineBlob + "docs/06-auditing.md"},
+		"Machine runs this audit only when an administrator starts it, and it keeps no result on the server."},
+	{"gateway", "Authentication (Interlock)", 8 * 24 * time.Hour,
+		"These tests sign in to the gateway and try to pass it without the right role.",
+		nil,
+		"The automatic checks of the server's repository run these tests on a copy of the gateway, never on the running server."},
 }
 
 // Options control one run.
@@ -68,6 +104,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		opt.Sleep = time.Sleep
 	}
 	wallStart := time.Now()
+	cfg.Defaults()
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return "", err
 	}
@@ -154,6 +191,18 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		sum.Load1, sum.Load5, sum.Load15, sum.Load1PerCore = g, g, g, g
 	}
 
+	// What only a server that publishes its details shows.
+	det := details.Source{Root: src.HostRoot, ProcRoot: src.ProcRoot, SiteApplied: src.SiteApplied, JobResults: src.JobResults,
+		StateDir: cfg.StateDir, Guard: guard(cfg), Now: now, Titles: titles(cfg)}
+	started, _ := host.StartedAt(src.ProcRoot)
+	var starts []int64
+	if cfg.Publish.Details {
+		starts = det.Starts(started)
+		network(&sum, st, src.ProcRoot, now)
+		failed, bans, total := det.Live()
+		sum.FailedUnits, sum.SSHBannedNow, sum.SSHBannedTotal = &failed, &bans, &total
+	}
+
 	// Disks.
 	for i, d := range cfg.Disks {
 		disk := snapshot.Disk{Label: d.Label}
@@ -184,6 +233,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		Status: snapshot.Measured, Source: "cgroup v2 and container metadata",
 		MemoryAccounting: sum.MemoryAccounting, Apps: []snapshot.App{},
 	}
+	var apps map[string]string // the app of each Compose service
 	containers, cerr := host.ReadContainers(src.DockerRoot, src.CgroupRoot)
 	if src.DockerRoot == "" || cerr != nil {
 		services.Status = snapshot.Unavailable
@@ -204,7 +254,9 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 				Declaration: snapshot.Declaration{Status: snapshot.NotDeclared, Reason: reason}})
 		}
 	} else {
+		found := containers
 		cfg, containers = publicInventory(cfg, containers)
+		apps = appNames(cfg, found, containers)
 		running := inventoryCounts(cfg, containers, stamp, &services, &sum)
 		series["containers_running"] = float64(running)
 	}
@@ -344,7 +396,7 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			known = known || s.ID == x.Suite
 		}
 		if !known {
-			catalogue = append(catalogue, Suite{x.Suite, "OpenSCAP scan", 8 * 24 * time.Hour})
+			catalogue = append(catalogue, Suite{ID: x.Suite, Title: "OpenSCAP scan", Every: 8 * 24 * time.Hour})
 		}
 		targets[x.Suite] = x.TargetClass
 		results := sources.XCCDFResults(x.Dir)
@@ -356,29 +408,49 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			}, now)
 		})
 	}
+	// Which Machine release a check ran under, when the details say so.
+	bind := func(r *snapshot.Run, err error) (*snapshot.Run, error) {
+		if err == nil && cfg.Publish.Details {
+			r.Tool.Version, r.Component.Commit = det.MachineVersion()
+		}
+		return r, err
+	}
 	targets["live-state"] = src.LiveStateTargetClass
 	try("live-state", src.LiveState != "", src.LiveState, func() (*snapshot.Run, error) {
-		return sources.ParseLiveState(src.LiveState, src.LiveStateTargetClass, now)
+		return bind(sources.ParseLiveState(src.LiveState, src.LiveStateTargetClass, now))
 	})
 	targets["conformance"] = cfg.TargetClass
 	try("conformance", src.Conformance != "", src.Conformance, func() (*snapshot.Run, error) {
-		return sources.ParseConformance(src.Conformance, cfg.TargetClass, now)
+		return bind(sources.ParseConformance(src.Conformance, cfg.TargetClass, now))
 	})
 
-	b := snapshot.NewBuilder(guard(cfg))
+	b := snapshot.NewBuilder(det.Guard)
+	reuse := loadReuse(cfg, det.Guard, now)
+	b.Previous(reuse.dir, reuse.Files)
 	index := snapshot.Index{Schema: snapshot.Schema, Kind: snapshot.KindAssuranceIndex, GeneratedAt: stamp, Suites: []snapshot.SuiteEntry{}}
 	for _, s := range catalogue {
 		e := snapshot.SuiteEntry{Suite: s.ID, Title: s.Title, EvidenceKind: snapshot.KindAssuranceRun,
-			TargetClass: targets[s.ID], Status: "not yet checked", ExpectedEvery: int(s.Every.Seconds()), Runs: []snapshot.RunRef{}}
+			TargetClass: targets[s.ID], Status: "not yet checked", ExpectedEvery: int(s.Every.Seconds()), Runs: []snapshot.RunRef{},
+			About: s.About, Repeat: s.Repeat}
 		if a, ok := attempts[s.ID]; ok {
 			a := a
 			e.LastAttempt = &a
 		}
-		for i, r := range arch.Runs(s.ID, now) {
+		runs := arch.Entries(s.ID, now)
+		e.Change = arch.Change(s.ID, runs)
+		for i, r := range runs {
 			ref := snapshot.RunRef{RunID: r.RunID, Completed: r.Completed, Outcome: r.Outcome, Counts: r.Counts,
 				Superseded: i > 0, Path: "assurance/" + s.ID + "/" + r.RunID + ".json"}
-			if err := b.Add(ref.Path, r); err != nil {
-				return "", err
+			// A stored run never changes, so it is encoded once.
+			if !b.Reuse(ref.Path, reuse.key("run")) {
+				full := arch.Run(s.ID, r.RunID)
+				if full == nil {
+					return "", fmt.Errorf("the stored run %s could not be read", r.RunID)
+				}
+				cleanDetails(full, det.Guard, cfg.Publish.Details)
+				if err := b.AddKeyed(ref.Path, reuse.key("run"), full); err != nil {
+					return "", err
+				}
 			}
 			e.Runs = append(e.Runs, ref)
 			if e.LastSuccess == nil && r.Outcome == snapshot.OutcomeCompleted {
@@ -389,8 +461,13 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		}
 		if len(e.Runs) > 0 {
 			e.Status = "collected"
+		} else {
+			e.Reason = s.Reason
 		}
 		index.Suites = append(index.Suites, e)
+	}
+	if err := arch.SaveEntries(); err != nil {
+		return "", err
 	}
 	if err := arch.SaveAttempts(attempts); err != nil {
 		return "", err
@@ -406,6 +483,11 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 		deps = &snapshot.Deployments{Schema: snapshot.Schema, Kind: snapshot.KindDeployments, GeneratedAt: stamp,
 			Status: snapshot.Unavailable, Source: "release switch history and deploy journal",
 			ReleaseIDs: "withheld", Deployments: []snapshot.Deployment{}}
+	}
+
+	if cfg.Publish.Details {
+		det.Apps = apps
+		addDetails(b, reuse, det, starts, started, caddyVersion(containers), deps)
 	}
 
 	// Evidence records the operator publishes. The index is always
@@ -539,7 +621,11 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 	}
 	out, err := b.Publish(cfg.OutDir, now, Name+" "+Version, cfg.KeepSnapshots)
 	if err != nil {
+		reuse.forget() // so that a file that could not be linked is built again
 		return "", err
+	}
+	if err := reuse.save(b.Published()); err != nil {
+		return out, err
 	}
 
 	// Record this run's cost for the next snapshot to publish.

@@ -86,3 +86,21 @@ func TestPublishLeavesPreviousOnFailure(t *testing.T) {
 		}
 	}
 }
+
+// Four numbers with dots are an address, except where the field's own strict
+// format says that they are a version or a benchmark's section.
+func TestDottedNumbersOnlyInTheirOwnFields(t *testing.T) {
+	g := Guard{Literals: []string{"203.0.113.9"}}
+	for _, ok := range []string{`{"version":"1.2.3.4"}`, `{"from":"2:1.2.3.4-1ubuntu1"}`, `{"section":"1.1.2.1"}`, `{"detail":"/var is on its own disk"}`,
+		`{"exception":{"reason":"/var shares the only disk"}}`} {
+		if err := g.Check([]byte(ok)); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`{"name":"1.2.3.4"}`, `{"version":"at 1.2.3.4"}`, `{"version":"203.0.113.9"}`, `{"fixed":"1.2.3.4, 1.2.3.5"}`,
+		`{"section":"192.0.2.1"}`, `{"detail":"from 192.0.2.1"}`, `{"exception":{"reason":"from 192.0.2.1"}}`, `{"reason":"open /etc/shadow: denied"}`} {
+		if g.Check([]byte(bad)) == nil {
+			t.Errorf("%s was accepted", bad)
+		}
+	}
+}

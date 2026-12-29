@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -118,6 +119,9 @@ type Sources struct {
 	Interventions string `json:"interventions"`
 	// CaddyAccessLog is the proxy's JSON access log.
 	CaddyAccessLog string `json:"caddy_access_log"`
+	// HostRoot is where the files the details are read from start: the root
+	// folder, except in a test.
+	HostRoot string `json:"host_root,omitempty"`
 }
 
 // Traffic holds the request aggregates' settings.
@@ -133,6 +137,11 @@ type Publish struct {
 	AllContainers bool `json:"all_containers,omitempty"`
 	BackupAge     bool `json:"backup_age"`
 	ReleaseIDs    bool `json:"release_ids"`
+	// Details publishes everything the collector can tell about how the
+	// server is built, updated and hardened: its packages, updates, jobs,
+	// vulnerabilities and every container. It turns AllContainers and
+	// ReleaseIDs on.
+	Details bool `json:"details"`
 }
 
 // Config is the whole file.
@@ -186,6 +195,23 @@ func Load(path string) (*Config, error) {
 	return &c, c.validate()
 }
 
+// LiveStateRecord is where Machine keeps the last live-state output.
+const LiveStateRecord = "/var/lib/backbar-monitor/host-records/live-state.txt"
+
+// Defaults applies what one setting implies for others.
+func (c *Config) Defaults() {
+	if !c.Publish.Details {
+		return
+	}
+	c.Publish.AllContainers, c.Publish.ReleaseIDs = true, true
+	if c.Sources.HostRoot == "" {
+		c.Sources.HostRoot = "/"
+	}
+	if c.Sources.LiveState == "" {
+		c.Sources.LiveState = filepath.Join(c.Sources.HostRoot, LiveStateRecord)
+	}
+}
+
 func (c *Config) validate() error {
 	if c.Schema != Schema {
 		return fmt.Errorf("config: schema must be %q", Schema)
@@ -193,6 +219,7 @@ func (c *Config) validate() error {
 	if c.OutDir == "" || c.StateDir == "" {
 		return fmt.Errorf("config: out_dir and state_dir are required")
 	}
+	c.Defaults()
 	if c.Sources.ExternalRecordsDir != "" && c.Sources.ExternalRecordsDir == c.Sources.RecordsDir {
 		return fmt.Errorf("config: external_records_dir must differ from records_dir")
 	}

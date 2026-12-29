@@ -39,6 +39,7 @@ var (
 	versionRe  = regexp.MustCompile(`^[0-9][0-9A-Za-z.+~-]{0,30}$`)
 	oscapCPERe = regexp.MustCompile(`^cpe:/a:redhat:openscap:([0-9][0-9.]{0,20})$`)
 	shaRe      = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	sectionRe  = regexp.MustCompile(`^[0-9]{1,2}(?:\.[0-9]{1,2}){1,5}$`)
 	anchorRe   = regexp.MustCompile(`^[a-z0-9-]{1,100}$`)
 )
 
@@ -57,6 +58,8 @@ type XCCDFInput struct {
 
 type xccdfParse struct {
 	titles   map[string]string
+	severity map[string]string
+	sections map[string]string
 	results  map[string]string
 	order    []string
 	start    string
@@ -96,7 +99,7 @@ func ParseXCCDF(in XCCDFInput, now time.Time) (*snapshot.Run, error) {
 		return nil, fmt.Errorf("%w: the scan's times are out of order or in the future", ErrMalformed)
 	}
 
-	expected, err := readExpected(in.ExpectedPath, in.Arch)
+	expected, notes, err := readExpected(in.ExpectedPath, in.Arch)
 	if err != nil {
 		return nil, err
 	}
@@ -168,6 +171,12 @@ func ParseXCCDF(in XCCDFInput, now time.Time) (*snapshot.Run, error) {
 		raw := p.results[full]
 		cat, ok := category(raw)
 		res := snapshot.Result{ID: full, Title: p.titles[full]}
+		if s := p.severity[full]; s == "low" || s == "medium" || s == "high" {
+			res.Severity = snapshot.S(s)
+		}
+		if s := p.sections[full]; sectionRe.MatchString(s) {
+			res.Section = snapshot.S(s)
+		}
 		if ex, isEx := excepted[short]; isEx && (raw == "notselected" || raw == "notchecked") {
 			res.Result = snapshot.AcceptedException
 			res.Underlying = snapshot.NotChecked
@@ -177,7 +186,8 @@ func ParseXCCDF(in XCCDFInput, now time.Time) (*snapshot.Run, error) {
 		} else if want, has := expected[short]; has && (cat == snapshot.Fail || cat == snapshot.Error) && want == cat {
 			res.Result = snapshot.AcceptedException
 			res.Underlying = cat
-			res.Exception = &snapshot.Exception{Register: "expected-results", Title: "Expected by the scaffold's results register"}
+			res.Exception = &snapshot.Exception{Register: "expected-results", Title: "Expected by the scaffold's results register", Reason: notes[short],
+				URL: snapshot.S(registerURL + "ansible/cis/expected-results.tsv")}
 		} else {
 			res.Result = cat
 		}
@@ -216,13 +226,15 @@ func category(r string) (string, bool) {
 }
 
 func parseXCCDF(r io.Reader) (*xccdfParse, error) {
-	p := &xccdfParse{titles: map[string]string{}, results: map[string]string{}}
+	p := &xccdfParse{titles: map[string]string{}, results: map[string]string{}, severity: map[string]string{}, sections: map[string]string{}}
 	dec := xml.NewDecoder(r)
 	dec.Strict = true
 	var (
 		ruleID      string // inside a Rule, its id
 		depthInRule int
 		inTitle     bool
+		inSection   bool
+		sectionBuf  strings.Builder
 		titleBuf    strings.Builder
 		inTest      bool
 		resultFor   string
@@ -247,6 +259,7 @@ func parseXCCDF(r io.Reader) (*xccdfParse, error) {
 			case name == "Rule" && !inTest:
 				ruleID = attr(t, "id")
 				depthInRule = 0
+				p.severity[ruleID] = attr(t, "severity")
 				if len(p.titles) >= MaxRules*2 {
 					return nil, fmt.Errorf("%w: too many rules", ErrMalformed)
 				}
@@ -255,6 +268,12 @@ func parseXCCDF(r io.Reader) (*xccdfParse, error) {
 				if name == "title" && depthInRule == 1 {
 					inTitle = true
 					titleBuf.Reset()
+				}
+				// The first reference to the CIS benchmark is the rule's section.
+				if name == "reference" && depthInRule == 1 && p.sections[ruleID] == "" &&
+					strings.HasPrefix(attr(t, "href"), "https://www.cisecurity.org/benchmark/") {
+					inSection = true
+					sectionBuf.Reset()
 				}
 			case name == "TestResult":
 				if inTest || p.end != "" {
@@ -279,6 +298,9 @@ func parseXCCDF(r io.Reader) (*xccdfParse, error) {
 			if inTitle && titleBuf.Len() < 4*MaxTitleLength {
 				titleBuf.Write(t)
 			}
+			if inSection && sectionBuf.Len() < 32 {
+				sectionBuf.Write(t)
+			}
 			if inResult && resultBuf.Len() < 32 {
 				resultBuf.Write(t)
 			}
@@ -291,6 +313,10 @@ func parseXCCDF(r io.Reader) (*xccdfParse, error) {
 				if name == "title" && inTitle {
 					p.titles[ruleID] = cleanTitle(titleBuf.String())
 					inTitle = false
+				}
+				if name == "reference" && inSection {
+					p.sections[ruleID] = strings.TrimSpace(sectionBuf.String())
+					inSection = false
 				}
 				depthInRule--
 			case inTest && name == "result" && inResult:
@@ -343,39 +369,43 @@ func cleanTitle(s string) string {
 }
 
 // readExpected reads expected-results.tsv: rule, result, architecture[, note].
-// It returns the expected public category per short rule ID on arch.
-func readExpected(path, arch string) (map[string]string, error) {
-	out := map[string]string{}
+// It returns the expected public category per short rule ID on arch, and the
+// register's note on it.
+func readExpected(path, arch string) (map[string]string, map[string]*string, error) {
+	out, notes := map[string]string{}, map[string]*string{}
 	if path == "" {
-		return out, nil
+		return out, notes, nil
 	}
 	rows, err := readTSV(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, r := range rows {
 		if len(r) < 3 {
-			return nil, fmt.Errorf("%w: expected results need three columns", ErrMalformed)
+			return nil, nil, fmt.Errorf("%w: expected results need three columns", ErrMalformed)
 		}
 		if r[2] != "any" && r[2] != arch {
 			continue
 		}
 		if cat, ok := category(r[1]); ok {
 			out[r[0]] = cat
+			if len(r) > 3 {
+				notes[r[0]] = reasonText(r[3])
+			}
 		}
 	}
-	return out, nil
+	return out, notes, nil
 }
 
 // readRuleMap reads the scaffold's rule-map.tsv and exception-groups.tsv and
-// returns the excepted rules with their register entry. Only the section's
-// anchor and title are published; its text stays in the documentation.
+// returns the excepted rules with their register entry: the section's anchor,
+// title and text. All of it is in Machine's public documentation.
 func readRuleMap(ruleMap, groups string) (map[string]*snapshot.Exception, error) {
 	out := map[string]*snapshot.Exception{}
 	if ruleMap == "" {
 		return out, nil
 	}
-	titles := map[string]string{}
+	titles, reasons := map[string]string{}, map[string]*string{}
 	if groups != "" {
 		rows, err := readTSV(groups)
 		if err != nil {
@@ -384,6 +414,9 @@ func readRuleMap(ruleMap, groups string) (map[string]*snapshot.Exception, error)
 		for _, r := range rows {
 			if len(r) >= 2 && anchorRe.MatchString(r[0]) {
 				titles[r[0]] = cleanTitle(r[1])
+				if len(r) >= 3 {
+					reasons[r[0]] = reasonText(r[2])
+				}
 			}
 		}
 	}
@@ -399,9 +432,24 @@ func readRuleMap(ruleMap, groups string) (map[string]*snapshot.Exception, error)
 		if !anchorRe.MatchString(anchor) {
 			return nil, fmt.Errorf("%w: rule map section %q", ErrMalformed, r[2])
 		}
-		out[r[0]] = &snapshot.Exception{Register: "rule-map", Section: anchor, Title: titles[anchor]}
+		out[r[0]] = &snapshot.Exception{Register: "rule-map", Section: anchor, Title: titles[anchor], Reason: reasons[anchor],
+			URL: snapshot.S(registerURL + "docs/08-security-model.md#" + anchor)}
 	}
 	return out, nil
+}
+
+// registerURL is where Machine's registers can be read.
+const registerURL = "https://github.com/backbar-dev/machine/blob/main/"
+
+// MaxReason bounds the register's reason for one exception.
+const MaxReason = 2000
+
+func reasonText(s string) *string {
+	s = strings.Join(strings.Fields(s), " ")
+	if s == "" || len(s) > MaxReason {
+		return nil
+	}
+	return &s
 }
 
 func readTSV(path string) ([][]string, error) {

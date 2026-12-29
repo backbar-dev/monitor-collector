@@ -56,6 +56,9 @@ each. The newest five snapshots are kept.
     assurance/<suite>/<run_id>.json   live assurance run
     timeline.json            operational timeline: deploys, scheduled jobs, interventions, app updates
     traffic.json             live measurement: requests, errors and latency per app
+    system.json, packages.json, updates.json, jobs.json, vulnerabilities.json
+                             only with publish.details; the manifest lists them in
+                             optional_files
     records/index.json       evidence records (status "not configured" without records_dir)
     records/<id>.json        one backbar.evidence/1 or backbar.cost/1 record
 ```
@@ -96,7 +99,7 @@ one kind of evidence only. The manifest carries
 
 Every field is built from an allowlist; a field the collector does not know
 is never copied. Scanner messages, target names and addresses, paths,
-settings found, check details and container metadata other than the Compose
+settings found, check details (unless `publish.details` is on) and container metadata other than the Compose
 project and service labels stay on the host.
 
 Before anything is written, every string in every file passes a leak check:
@@ -236,6 +239,18 @@ Docker's real `/proc`, cgroup tree and container metadata, with
 | First run (parses the scan, samples CPU over one second) | about 250 ms | about 10 MiB | about 1.3 s |
 | Each later run (sources unchanged) | 45 to 85 ms | 7.8 MiB | 60 to 300 ms |
 
+Stored runs are linked from the last
+snapshot and no longer read each time. Compared in one container on
+2026-12-29, on a busy computer, with a 9 MB scan, 760 packages, 300 days of
+apt's history and 480 vulnerabilities (the least CPU of twelve later runs;
+only the proportions carry over to another computer):
+
+| Version | One stored scan | 25 stored scans | Peak memory |
+|---|---|---|---|
+| Before `publish.details` existed | 319 ms | 2,478 ms | 15 to 18 MiB |
+| `publish.details` off | 163 ms | 139 ms | 15 to 16 MiB |
+| `publish.details` on | 222 ms | 225 ms | 15 to 16 MiB |
+
 At one run every 30 seconds, that is under 0.3 per cent of one core. Each
 snapshot also publishes the previous run's own cost, from `getrusage`, so
 Monitor shows the collector's overhead beside what it measures. These
@@ -300,3 +315,42 @@ titles and host mappings. Discovered entries disappear when removed.
 Names outside the configured project and standalone names get a short
 suffix to keep links distinct. This option defaults to false. Publishing
 release identifiers is a separate choice.
+
+### Publishing the details
+
+`publish.details` shows how the server is built, updated and hardened. It is
+false by default, and it turns `all_containers` and `release_ids` on.
+
+| File | What it holds | Source |
+|---|---|---|
+| `system.json` | the operating system, kernel, Docker, Caddy and OpenSSH versions, the applied Machine release, a waiting restart, how updates are installed | `os-release`, distro-info, dpkg's status, `/run/reboot-required`, Machine's records |
+| `packages.json` | every installed package, its version and origin, and any waiting update | dpkg's status, and what apt said (`packages.json`) |
+| `updates.json` | each set of package changes, who made it and how it ended, and each app's change of image | `/var/log/apt/history.log*`, and Machine's image record |
+| `jobs.json` | each scheduled job, its last result and next run, and the services that have failed | Machine's `status.json` and its job records |
+| `vulnerabilities.json` | the known vulnerabilities in the running images | Trivy's findings, as Machine records them |
+
+The checks also show what they found (`detail`), each CIS rule its section and
+severity, each exception its reason, each suite what changed since the run
+before, and each app its containers with their images, hardening and health.
+The summary gains the server's network traffic, the number of addresses that
+fail2ban keeps out, and the number of failed services.
+
+The collector still starts no program. What only a program can tell (apt,
+systemctl, fail2ban, Trivy) Machine's `vps-monitor-record` writes to
+`/var/lib/backbar-monitor/host-records`, from jobs that already run. A record
+that is missing reads "not measured", and a fact that is missing is null and
+named in the file's `missing` list.
+
+Each field has a strict format, and a value that does not fit is left out.
+apt's command lines and the account that asked for a change are never
+published; only who made the change is worked out from them:
+`unattended-upgrades`, `machine`, `person` or `unknown`. A version may look
+like an IPv4 address (1.2.3.4), so the leak check accepts one in the version
+fields alone, when the whole value is a version. The server's own addresses are refused there too. A
+file that fails the check is replaced by one that says so, and the rest of
+the snapshot is published.
+
+A file whose sources have not changed since the last run is linked from the
+last snapshot, not built again. The details are built again once a day, and
+everything after a change of version, settings or the server's own names and
+addresses.

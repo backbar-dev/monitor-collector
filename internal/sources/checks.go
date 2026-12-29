@@ -31,13 +31,33 @@ type conformanceFile struct {
 	Results []struct {
 		Timer  string `json:"timer"`
 		Status string `json:"status"`
+		Detail string `json:"detail"`
 	} `json:"results"`
 	Time *int64 `json:"time"`
 }
 
-// ParseConformance reads vps-conformance's last.json. Only each check's
-// unit name and status are published; the detail text and the marker paths
-// stay on the host.
+// DetailWithheld starts what a run with details says was withheld. The
+// collector takes it out where it publishes them.
+const DetailWithheld = "Each check's detail is kept on the host for operators."
+
+// MaxDetail bounds a check's own words.
+const MaxDetail = 400
+
+// detail is a check's own words, bounded and on one line, or nil.
+func detail(s string) *string {
+	s = strings.Join(strings.Fields(s), " ")
+	if s == "" {
+		return nil
+	}
+	if r := []rune(s); len(r) > MaxDetail {
+		s = string(r[:MaxDetail])
+	}
+	return &s
+}
+
+// ParseConformance reads vps-conformance's last.json. The marker paths stay
+// on the host. Each check's detail is stored with the run, and the
+// collector publishes it only with the details and after the leak check.
 func ParseConformance(path, targetClass string, now time.Time) (*snapshot.Run, error) {
 	data, err := bounded.ReadFile(path, MaxConformanceBytes)
 	if err != nil {
@@ -57,16 +77,21 @@ func ParseConformance(path, targetClass string, now time.Time) (*snapshot.Run, e
 	sum := sha256.Sum256(data)
 	run := baseRun("conformance", targetClass, "vps-conformance", sum[:], at, now)
 	run.Component = snapshot.Component{Name: "machine"}
-	run.Withheld = "Each check's detail and the host's marker files are kept on the host for operators."
+	run.Withheld = DetailWithheld + " The host's marker files are not published."
 	dropped := 0
 	for _, r := range c.Results {
 		id := r.Timer
 		title := ""
 		switch {
 		case id == "host layer":
-			title = "The host layer matches the deployed scaffold"
+			title = "The server's settings match the Machine release it is meant to run"
+		case id == "access guard":
+			title = "The last change to the server's settings kept administrators' access working"
 		case timerRe.MatchString(id):
 			title = "Timer " + strings.TrimSuffix(id, ".timer") + " is installed, enabled and on schedule"
+			if t, ok := JobTitles[strings.TrimSuffix(id, ".timer")]; ok {
+				title = t + ": this job is installed, switched on and on schedule"
+			}
 		default:
 			dropped++
 			continue
@@ -81,7 +106,7 @@ func ParseConformance(path, targetClass string, now time.Time) (*snapshot.Run, e
 			cat = snapshot.Error
 		}
 		run.Counts.Add(cat)
-		run.Results = append(run.Results, snapshot.Result{ID: id, Title: title, Result: cat})
+		run.Results = append(run.Results, snapshot.Result{ID: id, Title: title, Result: cat, Detail: detail(r.Detail)})
 	}
 	if dropped > 0 {
 		run.Withheld += fmt.Sprintf(" %d checks with unrecognised names were left out.", dropped)
@@ -120,10 +145,10 @@ var LiveStateChecks = map[string]string{
 	"container-egress": "Containers reach only the allowlisted outside services",
 }
 
-var liveLineRe = regexp.MustCompile(`^(PASS|FAIL) ([a-z0-9-]{1,40}): `)
+var liveLineRe = regexp.MustCompile(`^(PASS|FAIL) ([a-z0-9-]{1,40}): (.*)$`)
 
 // ParseLiveState reads live-state.sh output ("PASS name: detail" lines). The
-// detail is never published. The file has no time of its own, so its
+// detail is stored with the run, as ParseConformance's is. The file has no time of its own, so its
 // modification time is the run's completion time.
 func ParseLiveState(path, targetClass string, now time.Time) (*snapshot.Run, error) {
 	data, err := bounded.ReadFile(path, MaxLiveStateBytes)
@@ -139,7 +164,7 @@ func ParseLiveState(path, targetClass string, now time.Time) (*snapshot.Run, err
 	run := baseRun("live-state", targetClass, "live-state", sum[:], at, now)
 	run.Component = snapshot.Component{Name: "machine"}
 	run.Started = nil
-	run.Withheld = "Each check's detail is kept on the host for operators. The completion time is when the results were written."
+	run.Withheld = DetailWithheld + " The completion time is when the results were written."
 	seen := map[string]bool{}
 	dropped, other := 0, 0
 	sc := bufio.NewScanner(bytes.NewReader(data))
@@ -166,7 +191,7 @@ func ParseLiveState(path, targetClass string, now time.Time) (*snapshot.Run, err
 			if cat == snapshot.Fail {
 				for i := range run.Results {
 					if run.Results[i].ID == m[2] && run.Results[i].Result == snapshot.Pass {
-						run.Results[i].Result = snapshot.Fail
+						run.Results[i].Result, run.Results[i].Detail = snapshot.Fail, detail(m[3])
 						run.Counts.Pass--
 						run.Counts.Fail++
 					}
@@ -176,7 +201,7 @@ func ParseLiveState(path, targetClass string, now time.Time) (*snapshot.Run, err
 		}
 		seen[m[2]] = true
 		run.Counts.Add(cat)
-		run.Results = append(run.Results, snapshot.Result{ID: m[2], Title: title, Result: cat})
+		run.Results = append(run.Results, snapshot.Result{ID: m[2], Title: title, Result: cat, Detail: detail(m[3])})
 		if len(run.Results) > MaxChecks {
 			return nil, fmt.Errorf("%w: too many checks", ErrMalformed)
 		}

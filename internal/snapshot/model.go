@@ -117,7 +117,17 @@ type Summary struct {
 	Load5              Metric `json:"load_5m"`
 	Load15             Metric `json:"load_15m"`
 	Load1PerCore       Metric `json:"load_1m_per_core"`
-	ContainersRunning  Metric `json:"containers_running"`
+
+	// Published with the details, and absent without them.
+	NetworkReceivedRate *Metric `json:"network_received_kib_per_second,omitempty"`
+	NetworkSentRate     *Metric `json:"network_sent_kib_per_second,omitempty"`
+	NetworkReceived     *Metric `json:"network_received_gib,omitempty"`
+	NetworkSent         *Metric `json:"network_sent_gib,omitempty"`
+	SSHBannedNow        *Metric `json:"ssh_banned_now,omitempty"`
+	SSHBannedTotal      *Metric `json:"ssh_banned_total,omitempty"`
+	FailedUnits         *Metric `json:"failed_units,omitempty"`
+
+	ContainersRunning Metric `json:"containers_running"`
 	// ApplicationRolesUsed is absent when the collector did not specify its counting rule.
 	ApplicationRolesUsed *bool  `json:"application_roles_used,omitempty"`
 	AppsRunning          Metric `json:"apps_running"`
@@ -178,6 +188,12 @@ type App struct {
 	Version     Version     `json:"version"`
 	Limits      Limits      `json:"limits"`
 	Declaration Declaration `json:"declaration"`
+	// Image, Hardening and Health describe the app's main container, and
+	// Containers lists every one. They are published with the details.
+	Image      *AppImage      `json:"image,omitempty"`
+	Hardening  *Hardening     `json:"hardening,omitempty"`
+	Health     *string        `json:"health,omitempty"`
+	Containers []AppContainer `json:"containers,omitempty"`
 }
 
 // Version statuses.
@@ -329,12 +345,14 @@ func (c *Counts) Add(category string) {
 	}
 }
 
-// Exception names the register entry that accepts a result. The register's
-// prose stays in the scaffold's documentation.
+// Exception names the register entry that accepts a result, and gives the
+// reason that Machine's public register states.
 type Exception struct {
-	Register string `json:"register"`
-	Section  string `json:"section"`
-	Title    string `json:"title"`
+	Register string  `json:"register"`
+	Section  string  `json:"section"`
+	Title    string  `json:"title"`
+	Reason   *string `json:"reason"`
+	URL      *string `json:"url"`
 }
 
 // Result is one rule or check. Underlying is set when Result is
@@ -345,6 +363,12 @@ type Result struct {
 	Result     string     `json:"result"`
 	Underlying string     `json:"underlying,omitempty"`
 	Exception  *Exception `json:"exception"`
+	// Section is the benchmark's section, and Severity its severity.
+	Section  *string `json:"section"`
+	Severity *string `json:"severity"`
+	// Detail is what the check found, in its own words. It is stored with
+	// the run, and published only with the details.
+	Detail *string `json:"detail"`
 }
 
 // Tool names the scanner or check that produced a run.
@@ -427,6 +451,12 @@ type SuiteEntry struct {
 	LastAttempt   *Attempt `json:"last_attempt"`
 	LastSuccess   *RunRef  `json:"last_success"`
 	Runs          []RunRef `json:"runs"`
+	// About, Repeat and Reason are fixed text; Change compares the newest
+	// run with the one before.
+	About  string  `json:"about,omitempty"`
+	Repeat *Repeat `json:"repeat,omitempty"`
+	Reason string  `json:"reason,omitempty"`
+	Change *Change `json:"change,omitempty"`
 }
 
 // Index is assurance/index.json.
@@ -452,6 +482,9 @@ type Manifest struct {
 	GeneratedAt string         `json:"generated_at"`
 	Collector   string         `json:"collector"`
 	Files       []ManifestFile `json:"files"`
+	// OptionalFiles are listed apart so that a Monitor that does not know
+	// one ignores it instead of refusing the snapshot.
+	OptionalFiles []ManifestFile `json:"optional_files,omitempty"`
 }
 
 // F returns a pointer to v, for Metric values.

@@ -32,7 +32,17 @@ var (
 // titleKeys may carry benchmark text, which names standard paths such as
 // /etc/passwd in every copy of the benchmark. They are exempt from the path
 // rule only; every other rule still applies.
-var titleKeys = map[string]bool{"title": true}
+// The same holds for a check's own words about what it found, and for the
+// reason Machine's public register gives for an exception.
+var titleKeys = map[string]bool{"title": true, "detail": true, "exception.reason": true}
+
+// versionKeys hold software versions, and some versions are four numbers
+// with dots. A value there is exempt from the IPv4 rule only when the whole
+// of it is a version in Debian's format; the host's own addresses are still
+// refused, as literals.
+var versionKeys = map[string]bool{"version": true, "from": true, "to": true, "installed": true, "fixed": true}
+
+var debVersionRe = regexp.MustCompile(`^(?:\d+:)?[0-9A-Za-z][0-9A-Za-z.+~-]{0,127}$`)
 
 // Check returns an error naming the first field that looks like it leaks a
 // host identifier, an address, a path or a secret.
@@ -44,6 +54,12 @@ func (g Guard) Check(encoded []byte) error {
 	return g.walk(v, "$", "")
 }
 
+// Text reports whether one free-text value may be published under key.
+func (g Guard) Text(key, s string) bool { return g.str(s, key, key) == nil }
+
+// sectionRe is a benchmark's section, such as 1.1.2.1.
+var sectionRe = regexp.MustCompile(`^[0-9]{1,2}(?:\.[0-9]{1,2}){1,5}$`)
+
 func (g Guard) walk(v any, at, key string) error {
 	switch t := v.(type) {
 	case map[string]any:
@@ -51,7 +67,11 @@ func (g Guard) walk(v any, at, key string) error {
 			if err := g.str(k, at+"<key>", ""); err != nil {
 				return err
 			}
-			if err := g.walk(x, at+"."+k, k); err != nil {
+			child := k
+			if key == "exception" && k == "reason" {
+				child = "exception.reason"
+			}
+			if err := g.walk(x, at+"."+k, child); err != nil {
 				return err
 			}
 		}
@@ -68,7 +88,8 @@ func (g Guard) walk(v any, at, key string) error {
 }
 
 func (g Guard) str(s, at, key string) error {
-	if ipv4Re.MatchString(s) && !versionLike(s) {
+	if ipv4Re.MatchString(s) && !versionLike(s) && !(versionKeys[key] && debVersionRe.MatchString(s)) &&
+		!(key == "section" && sectionRe.MatchString(s)) {
 		return fmt.Errorf("leak check: %s holds an IPv4 address", at)
 	}
 	if ipv6Re.MatchString(s) && !hexDigestLike(s) {

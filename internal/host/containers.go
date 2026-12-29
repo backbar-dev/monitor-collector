@@ -48,6 +48,10 @@ type Container struct {
 	// not be read.
 	Host   HostConfig
 	HostOK bool
+	// Ref is the image reference the container was made from, User the
+	// account number it runs as, Source and Version the image's labels,
+	// AppArmor its profile, and Health its health now. All are unchecked.
+	Ref, User, Source, Version, AppArmor, Health string
 }
 
 // HostConfig is the part of hostconfig.json the collector reads: the
@@ -58,12 +62,17 @@ type HostConfig struct {
 	ReadonlyRootfs bool     `json:"ReadonlyRootfs"`
 	SecurityOpt    []string `json:"SecurityOpt"`
 	CapDrop        []string `json:"CapDrop"`
+	CapAdd         []string `json:"CapAdd"`
+	Privileged     bool     `json:"Privileged"`
+	NetworkMode    string   `json:"NetworkMode"`
 }
 
 // Labels the collector reads from a container's configuration. Docker copies
 // an image's labels into each container's, so these are the image's.
 const (
 	RevisionLabel    = "org.opencontainers.image.revision"
+	SourceLabel      = "org.opencontainers.image.source"
+	VersionLabel     = "org.opencontainers.image.version"
 	DeclarationLabel = "org.vps-app-kit.declaration"
 	// MaxDeclarationBytes is the largest declaration read, as the kit sets.
 	MaxDeclarationBytes = 64 << 10
@@ -79,14 +88,16 @@ var idRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // The parts of config.v2.json the collector decodes. Everything else in the
 // file, including the environment, is skipped by the decoder.
 type dockerMeta struct {
-	Name  string `json:"Name"`
-	Image string `json:"Image"`
-	State struct {
+	Name            string `json:"Name"`
+	Image           string `json:"Image"`
+	AppArmorProfile string `json:"AppArmorProfile"`
+	State           struct {
 		Running    *bool  `json:"Running"`
 		StartedAt  string `json:"StartedAt"`
 		FinishedAt string `json:"FinishedAt"`
 		Health     *struct {
-			Log []struct {
+			Status string `json:"Status"`
+			Log    []struct {
 				End    string `json:"End"`
 				Output string `json:"Output"`
 			} `json:"Log"`
@@ -95,6 +106,8 @@ type dockerMeta struct {
 	RestartCount int `json:"RestartCount"`
 	Config       struct {
 		Labels map[string]string `json:"Labels"`
+		Image  string            `json:"Image"`
+		User   string            `json:"User"`
 	} `json:"Config"`
 }
 
@@ -137,10 +150,18 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 			StartedAt:  m.State.StartedAt,
 			FinishedAt: m.State.FinishedAt,
 			Revision:   m.Config.Labels[RevisionLabel],
+			Ref:        m.Config.Image,
+			User:       m.Config.User,
+			Source:     m.Config.Labels[SourceLabel],
+			Version:    m.Config.Labels[VersionLabel],
+			AppArmor:   m.AppArmorProfile,
 		}
-		if h := m.State.Health; h != nil && len(h.Log) > 0 {
-			last := h.Log[len(h.Log)-1]
-			c.HealthEnd, c.HealthOutput = last.End, last.Output
+		if h := m.State.Health; h != nil {
+			c.Health = h.Status
+			if len(h.Log) > 0 {
+				last := h.Log[len(h.Log)-1]
+				c.HealthEnd, c.HealthOutput = last.End, last.Output
+			}
 		}
 		if d := m.Config.Labels[DeclarationLabel]; len(d) <= MaxDeclarationBytes {
 			c.Declaration = d
@@ -161,8 +182,10 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 
 var scopeRe = regexp.MustCompile(`^docker-([0-9a-f]{64})\.scope$`)
 
+const maxCgroupDepth = 6
+
 // cgroupDirs maps container IDs to their cgroup directories, looking no more
-// than three levels down.
+// than maxCgroupDepth levels down.
 func cgroupDirs(root string) map[string]string {
 	found := map[string]string{}
 	root = filepath.Clean(root)
@@ -175,7 +198,9 @@ func cgroupDirs(root string) map[string]string {
 		if rel != "." {
 			depth = strings.Count(rel, string(filepath.Separator)) + 1
 		}
-		if depth > 3 {
+		// Slice names nest: a container in vps-noswap-front.slice is under
+		// vps.slice/vps-noswap.slice/vps-noswap-front.slice.
+		if depth > maxCgroupDepth {
 			return fs.SkipDir
 		}
 		name := d.Name()
