@@ -214,6 +214,8 @@ type AppUpdates struct {
 	Reason        string      `json:"reason,omitempty"`
 	RecordedSince *string     `json:"recorded_since"`
 	Changes       []AppChange `json:"changes"`
+	// ChangesLeftOut counts the changes that could not be read or shown.
+	ChangesLeftOut int `json:"changes_left_out"`
 }
 
 // Updates is updates.json.

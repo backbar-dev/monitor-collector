@@ -72,7 +72,7 @@ func (s Source) Vulnerabilities() snapshot.Vulnerabilities {
 	if d.DatabaseUpdatedAt = s.unix(rec.Database); d.DatabaseUpdatedAt == nil {
 		d.Miss("database_updated_at", "The scan did not record the age of its vulnerability database.")
 	}
-	left, unread := maxFindings, 0
+	left, unread, titles, versions := maxFindings, 0, 0, 0
 	for _, im := range rec.Images {
 		name, _, digest, ok := SplitImage(im.Ref)
 		if !ok || !s.Guard.Text("image", name) || len(d.Images) >= 100 {
@@ -108,18 +108,24 @@ func (s Source) Vulnerabilities() snapshot.Vulnerabilities {
 			if f.Fixed != "" {
 				x.Counts.Fixable++
 			}
-			if !vulnIDRe.MatchString(f.ID) || !vulnPkgRe.MatchString(f.Package) || !versionRe.MatchString(f.Installed) {
+			if !vulnIDRe.MatchString(f.ID) || !vulnPkgRe.MatchString(f.Package) || !versionRe.MatchString(f.Installed) ||
+				!s.Guard.Text("package", f.Package) || !s.Guard.Text("installed", f.Installed) {
 				x.FindingsLeftOut++
 				continue
 			}
 			o := snapshot.Finding{ID: f.ID, Package: f.Package, Installed: f.Installed, Fixed: fixed, Severity: sev, FirstSeen: match(dateRe, f.FirstSeen)}
-			// Several fixed versions are one text, which the leak check
-			// reads as text.
 			if fixed != nil && !s.Guard.Text("fixed", *fixed) {
 				o.Fixed = nil
 			}
-			if t := strings.Join(strings.Fields(f.Title), " "); t != "" && len(t) <= 400 && s.Guard.Text("title", t) {
-				o.Title = snapshot.S(t)
+			if o.Fixed == nil && f.Fixed != "" {
+				versions++
+			}
+			if t := strings.Join(strings.Fields(f.Title), " "); t != "" {
+				if len(t) <= 400 && s.Guard.Text("title", t) {
+					o.Title = snapshot.S(t)
+				} else {
+					titles++
+				}
 			}
 			if strings.HasPrefix(f.ID, "CVE-") {
 				o.URL = snapshot.S("https://avd.aquasec.com/nvd/" + strings.ToLower(f.ID))
@@ -144,6 +150,12 @@ func (s Source) Vulnerabilities() snapshot.Vulnerabilities {
 	}
 	if unread > 0 {
 		d.Miss("images", fmt.Sprintf("%d images were left out, because their results could not be read.", unread))
+	}
+	if titles > 0 {
+		d.Miss("images.findings.title", fmt.Sprintf("%d findings have no title here, because it is too long or could hold an address or a name.", titles))
+	}
+	if versions > 0 {
+		d.Miss("images.findings.fixed", fmt.Sprintf("%d findings have a fixed version that cannot be shown. They count as fixable.", versions))
 	}
 	return d
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -367,15 +368,16 @@ const imagesFile = "images.json"
 var deployOutcomes = map[string]string{"live, probes passed": "succeeded", "recreated": "succeeded", "rolled back": "rolled back",
 	"live, probes failed": "failed", "containers did not start": "failed"}
 
-func (s Source) appUpdates(deps *snapshot.Deployments) snapshot.AppUpdates {
-	a := snapshot.AppUpdates{Status: snapshot.Measured, Changes: []snapshot.AppChange{}}
+// appUpdates also returns how many versions could not be shown.
+func (s Source) appUpdates(deps *snapshot.Deployments) (a snapshot.AppUpdates, refused int) {
+	a = snapshot.AppUpdates{Status: snapshot.Measured, Changes: []snapshot.AppChange{}}
 	var rec imagesRecord
 	if _, err := s.readRecord(imagesFile, &rec); err != nil {
 		a.Status, a.Reason = snapshot.Unavailable, "The server's image record could not be read."
 		if errors.Is(err, fs.ErrNotExist) {
 			a.Status, a.Reason = snapshot.NotMeasured, "The server has not recorded its images yet."
 		}
-		return a
+		return a, 0
 	}
 	a.RecordedSince = s.unix(rec.Since)
 	outcomes := map[string]string{}
@@ -386,16 +388,24 @@ func (s Source) appUpdates(deps *snapshot.Deployments) snapshot.AppUpdates {
 			}
 		}
 	}
+	side := func(i imageSide) snapshot.ImageVersion {
+		v := i.public()
+		if v.Version != nil && !s.Guard.Text("version", *v.Version) {
+			v.Version = nil
+		}
+		if v.Version == nil && i.Version != "" {
+			refused++
+		}
+		return v
+	}
 	for _, c := range rec.Changes {
 		at := s.unix(c.At)
-		if at == nil || !serviceRe.MatchString(c.Service) {
-			continue
-		}
 		name, _, _, ok := SplitImage(c.Image)
-		if !ok || !s.Guard.Text("image", name) {
+		if at == nil || !serviceRe.MatchString(c.Service) || !ok || !s.Guard.Text("image", name) || !s.Guard.Text("service", c.Service) {
+			a.ChangesLeftOut++
 			continue
 		}
-		x := snapshot.AppChange{At: *at, Service: c.Service, Title: c.Service, Image: name, To: c.To.public(),
+		x := snapshot.AppChange{At: *at, Service: c.Service, Title: c.Service, Image: name, To: side(c.To),
 			Outcome: "not recorded", Evidence: "running containers"}
 		if n := s.Apps[c.Service]; n != "" {
 			x.App = snapshot.S(n)
@@ -407,7 +417,7 @@ func (s Source) appUpdates(deps *snapshot.Deployments) snapshot.AppUpdates {
 			x.Evidence = c.Evidence
 		}
 		if c.From != nil {
-			f := c.From.public()
+			f := side(*c.From)
 			x.From = &f
 			if repo := repository(c.To.Source); f.Commit != nil && x.To.Commit != nil && repo != "" && repo == repository(c.From.Source) && *f.Commit != *x.To.Commit {
 				x.CompareURL = snapshot.S(repo + "/compare/" + *f.Commit + "..." + *x.To.Commit)
@@ -423,9 +433,10 @@ func (s Source) appUpdates(deps *snapshot.Deployments) snapshot.AppUpdates {
 	}
 	sort.SliceStable(a.Changes, func(i, j int) bool { return a.Changes[i].At > a.Changes[j].At })
 	if len(a.Changes) > maxAppChanges {
+		a.ChangesLeftOut += len(a.Changes) - maxAppChanges
 		a.Changes = a.Changes[:maxAppChanges]
 	}
-	return a
+	return a, refused
 }
 
 // UpdatesKey changes when updates.json would.
@@ -449,6 +460,29 @@ func (s Source) UpdatesKey(starts []int64, deps *snapshot.Deployments) string {
 
 // Updates is what changed on the server and in its apps.
 func (s Source) Updates(starts []int64, deps *snapshot.Deployments) snapshot.Updates {
-	return snapshot.Updates{Head: snapshot.NewHead(snapshot.KindUpdates, s.stamp(), "apt's history and the server's image record"),
-		Host: s.hostRuns(starts, s.restart()), Apps: s.appUpdates(deps)}
+	d := snapshot.Updates{Head: snapshot.NewHead(snapshot.KindUpdates, s.stamp(), "apt's history and the server's image record"),
+		Host: s.hostRuns(starts, s.restart())}
+	apps, refused := s.appUpdates(deps)
+	d.Apps = apps
+	if refused > 0 {
+		d.Miss("apps.changes.version", fmt.Sprintf("%d versions in the apps' changes cannot be shown.", refused))
+	}
+	refused = 0
+	for _, r := range d.Host.Runs {
+		for i := range r.Changes {
+			c := &r.Changes[i]
+			for _, v := range []**string{&c.From, &c.To} {
+				if *v != nil && !s.Guard.Text("version", **v) {
+					*v = nil
+				}
+			}
+			if (c.From == nil && c.Action != "installed") || (c.To == nil && c.Action != "removed") {
+				refused++
+			}
+		}
+	}
+	if refused > 0 {
+		d.Miss("host.runs.changes", fmt.Sprintf("%d package changes lack a version, because it could not be read or shown.", refused))
+	}
+	return d
 }

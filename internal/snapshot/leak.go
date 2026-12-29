@@ -30,9 +30,12 @@ var (
 	// Anything shaped like a credential.
 	secretRe = regexp.MustCompile(`(?i)(?:password|passwd|secret|token|api[_-]?key|private key|BEGIN [A-Z ]*KEY)\s*[:=]|AKIA[0-9A-Z]{16}|ghp_[0-9A-Za-z]{20,}|eyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,}`)
 	// The user or password of a URL, and a bearer token.
-	userinfoRe = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^/\s@]+@`)
-	bearerRe   = regexp.MustCompile(`(?i)\bbearer\s+(?:[A-Za-z0-9._~+/=-]{16,}|[A-Za-z._~+/=-]*[0-9][A-Za-z0-9._~+/=-]*)`)
-	emailRe    = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+	// A password may hold a "/", so after "user:" one counts.
+	userinfoRe = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://(?:[^/\s@]+|[^/\s@:]*:[^\s@]+)@`)
+	// An Authorization header, and Basic's encoded credentials by themselves.
+	authRe   = regexp.MustCompile(`(?i)\bauthorization["']?\s*[:=]\s*["']?[a-z][a-z0-9-]*\s+\S|\bbasic\s+[a-z0-9+/]{6,}={1,2}(?:[^=]|$)`)
+	bearerRe = regexp.MustCompile(`(?i)\bbearer\s+(?:[A-Za-z0-9._~+/=-]{16,}|[A-Za-z._~+/=-]*[0-9][A-Za-z0-9._~+/=-]*)`)
+	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 )
 
 // titleKeys may carry benchmark text, which names standard paths such as
@@ -44,7 +47,8 @@ var titleKeys = map[string]bool{"title": true, "detail": true, "exception.reason
 
 // versionKeys hold software versions, and some versions are four numbers
 // with dots. A value there is exempt from the IPv4 rule only when the whole
-// of it is a version in Debian's format. No other field has this exemption.
+// of it is a version in Debian's format; "fixed" may list several, with
+// commas between them. No other field has this exemption.
 // The server's own addresses are refused there too, because they are among
 // the literals (collect.guard).
 var versionKeys = map[string]bool{"tag": true, "version": true, "from": true, "to": true, "installed": true, "fixed": true}
@@ -99,8 +103,20 @@ func (g Guard) walk(v any, at, key string) error {
 // with a dot in it may be another machine's name, and stays refused.
 var instanceRe = regexp.MustCompile(`^[A-Za-z0-9_:.-]+@[A-Za-z0-9_-]+\.(?:service|timer|mount|socket|slice|scope|path|swap|target|device|automount)$`)
 
+func versions(key, s string) bool {
+	if key != "fixed" {
+		return debVersionRe.MatchString(s)
+	}
+	for _, v := range strings.Split(s, ",") {
+		if !debVersionRe.MatchString(strings.TrimSpace(v)) {
+			return false
+		}
+	}
+	return true
+}
+
 func (g Guard) str(s, at, key string) error {
-	if ipv4Re.MatchString(s) && !(versionKeys[key] && debVersionRe.MatchString(s)) &&
+	if ipv4Re.MatchString(s) && !(versionKeys[key] && versions(key, s)) &&
 		!(key == "section" && sectionRe.MatchString(s)) {
 		return fmt.Errorf("leak check: %s holds an IPv4 address", at)
 	}
@@ -110,7 +126,7 @@ func (g Guard) str(s, at, key string) error {
 	if !titleKeys[key] && pathRe.MatchString(s) {
 		return fmt.Errorf("leak check: %s holds a filesystem path", at)
 	}
-	if secretRe.MatchString(s) || userinfoRe.MatchString(s) || bearerRe.MatchString(s) {
+	if secretRe.MatchString(s) || userinfoRe.MatchString(s) || bearerRe.MatchString(s) || authRe.MatchString(s) {
 		return fmt.Errorf("leak check: %s looks like a credential", at)
 	}
 	if emailRe.MatchString(s) && !((key == "unit" || key == "title") && instanceRe.MatchString(s)) {

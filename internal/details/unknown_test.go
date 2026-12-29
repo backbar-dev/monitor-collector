@@ -231,3 +231,32 @@ func TestAJobWhoseNameIsRefusedIsCounted(t *testing.T) {
 		t.Errorf("%+v %+v", j.Jobs, j.Missing)
 	}
 }
+
+func TestRefusedTitlesVersionsAndChangesAreCounted(t *testing.T) {
+	s := source(t)
+	s.Guard = snapshot.Guard{Literals: []string{"198.51.100.7"}}
+	finding := func(title, fixed string) map[string]any {
+		return map[string]any{"id": "CVE-2026-1", "package": "jackson", "installed": "2.8", "severity": "HIGH", "title": title, "fixed": fixed}
+	}
+	putRecord(t, s, vulnsFile, map[string]any{"version": "0.70.0", "images": []any{map[string]any{"ref": "app:1", "scanned": true, "findings": []any{
+		finding("Fault before 1.2.3.4", "2.9.10.7, 2.8.11.5"), finding("Plain", "198.51.100.7")}}}})
+	v := s.Vulnerabilities()
+	f := v.Images[0].Findings
+	if len(f) != 2 || f[0].Fixed == nil || *f[0].Fixed != "2.9.10.7, 2.8.11.5" || f[0].Title != nil || f[1].Fixed != nil {
+		t.Errorf("%+v", f)
+	}
+	if !missing(v.Head, "images.findings.title") || !missing(v.Head, "images.findings.fixed") {
+		t.Errorf("%+v", v.Missing)
+	}
+
+	change := func(image, version string) map[string]any {
+		return map[string]any{"at": now.Unix() - 60, "service": "app", "image": image, "to": map[string]any{"version": version}}
+	}
+	putRecord(t, s, imagesFile, map[string]any{"since": now.Unix() - 900, "changes": []any{
+		change("203.0.113.4:5000/app:1", "1.0"), change("app:1", "not a version"), change("app:1", "1.0")}})
+	put(t, s, "/var/log/apt/history.log", "Start-Date: 2026-12-05  11:50:00\nCommandline: apt upgrade\nUpgrade: a1:all (198.51.100.7, 2)\nEnd-Date: 2026-12-05  11:51:00\n")
+	u := s.Updates(nil, nil)
+	if len(u.Apps.Changes) != 2 || u.Apps.ChangesLeftOut != 1 || !missing(u.Head, "apps.changes.version") || !missing(u.Head, "host.runs.changes") {
+		t.Errorf("%+v %+v", u.Apps, u.Missing)
+	}
+}
