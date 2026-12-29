@@ -325,6 +325,10 @@ type AppContainer struct {
 	Image     *AppImage  `json:"image"`
 	Hardening *Hardening `json:"hardening"`
 	Health    *string    `json:"health"`
+	// HealthReason says why Health is null, and HealthAt is when Docker was
+	// asked.
+	HealthReason string  `json:"health_reason,omitempty"`
+	HealthAt     *string `json:"health_at,omitempty"`
 }
 
 // Hardening is how an app's container is confined, published with the

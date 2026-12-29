@@ -190,10 +190,15 @@ type App struct {
 	Declaration Declaration `json:"declaration"`
 	// Image, Hardening and Health describe the app's main container, and
 	// Containers lists every one. They are published with the details.
-	Image      *AppImage      `json:"image,omitempty"`
-	Hardening  *Hardening     `json:"hardening,omitempty"`
-	Health     *string        `json:"health,omitempty"`
-	Containers []AppContainer `json:"containers,omitempty"`
+	Image     *AppImage  `json:"image,omitempty"`
+	Hardening *Hardening `json:"hardening,omitempty"`
+	Health    *string    `json:"health,omitempty"`
+	// HealthReason and IdentityReason say why the value is null, and
+	// HealthAt is when Docker was asked.
+	HealthReason   string         `json:"health_reason,omitempty"`
+	HealthAt       *string        `json:"health_at,omitempty"`
+	IdentityReason string         `json:"identity_reason,omitempty"`
+	Containers     []AppContainer `json:"containers,omitempty"`
 }
 
 // Version statuses.

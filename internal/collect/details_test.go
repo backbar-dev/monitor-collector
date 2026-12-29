@@ -3,6 +3,7 @@ package collect
 import (
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -528,5 +529,47 @@ func TestDamagedHostAuditSaysWhy(t *testing.T) {
 		if s.Suite == "lynis" && !strings.Contains(s.Reason, "has not run yet") {
 			t.Errorf("%q", s.Reason)
 		}
+	}
+}
+
+// Docker's own file says "starting" for as long as a container runs, so the
+// health and the identity mode come from Machine's record or not at all.
+func TestHealthIsTheRecordsNeverDockersFile(t *testing.T) {
+	now := fixedNow
+	id, begun := strings.Repeat("7", 64), "2026-12-06T09:00:00.5Z"
+	app := func(details, record bool) map[string]any {
+		cfg := detailConfig(t, now)
+		cfg.Publish.Details = details
+		cfg.Sources.DockerRoot = t.TempDir()
+		put(t, cfg.Sources.DockerRoot, "containers/"+id+"/config.v2.json", `{"State":{"Running":true,"StartedAt":"`+begun+`",
+			"Health":{"Status":"starting","Log":[{"End":"2026-12-06T11:59:00Z","Output":"gateway-assertion=off\n"}]}},
+			"Config":{"Labels":{"com.docker.compose.project":"deploy","com.docker.compose.service":"monitor"}}}`)
+		if record {
+			put(t, cfg.Sources.HostRoot, "var/lib/backbar-monitor/host-records/status.json", fmt.Sprintf(`{"schema":"backbar.host-record/1",
+				"time":%d,"timers":[],"failed":[],"every":300,"containers_at":%[1]d,"containers":[{"id":%q,"started":%q,"health":"healthy",
+				"identity":"enforce","identity_at":"2026-12-06T11:59:30.7Z"}]}`, now.Unix()-20, id, begun))
+		}
+		return appOf(t, run(t, cfg, now), "monitor")
+	}
+	a := app(true, true)
+	if a["health"] != "healthy" || a["health_at"] != "2026-12-06T11:59:40Z" || a["health_reason"] != nil || a["identity_reason"] != nil {
+		t.Errorf("health: %v", a)
+	}
+	if ic, _ := a["identity_check"].(map[string]any); ic["mode"] != "enforce" || ic["reported_at"] != "2026-12-06T11:59:30Z" {
+		t.Errorf("identity: %v", a["identity_check"])
+	}
+	if c := a["containers"].([]any)[0].(map[string]any); c["health"] != "healthy" || c["health_at"] == nil {
+		t.Errorf("container: %v", c)
+	}
+	a = app(true, false)
+	if a["health"] != nil || a["health_reason"] == nil || a["identity_check"] != nil || a["identity_reason"] == nil {
+		t.Errorf("without a record: %v", a)
+	}
+	if c := a["containers"].([]any)[0].(map[string]any); c["health"] != nil || c["health_reason"] == nil {
+		t.Errorf("container without a record: %v", c)
+	}
+	a = app(false, true)
+	if a["identity_check"] != nil || a["health"] != nil || a["health_reason"] != nil || a["identity_reason"] != nil {
+		t.Errorf("without the details: %v", a)
 	}
 }

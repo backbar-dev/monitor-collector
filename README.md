@@ -133,14 +133,20 @@ set is `not set`, with no value. Nothing else in `config.v2.json` or
 
 An app built on Circuit from its C7 release prints, from its
 healthcheck, one line `gateway-assertion=<off|warn|enforce>`: the mode its
-router uses to check the sign-in service's signed identity. Docker keeps
-each healthcheck run's output in the container's state, and the collector
-reads only the newest run of the app's main container. When that run's
-output holds exactly one such line and ended within the last 15 minutes,
-`identity_check` is `{mode, reported_at}`; otherwise it is null, and Monitor
-shows "Not reported". A run that failed still reports the mode, since the
-line describes the router, not the health of the app. Nothing else from the
-output is kept or published.
+router uses to check the sign-in service's signed identity. Docker keeps a
+healthcheck's results in memory, and its own file of a container goes on
+saying "starting", so the collector never reads health from that file. With
+`publish.details` on, Machine's recorder asks Docker every few minutes and
+leaves each running container's health, and that one line when the newest
+healthcheck printed exactly one, in `status.json`. Nothing else of the output
+is recorded.
+
+`health` and `identity_check` are null with a reason (`health_reason`,
+`identity_reason`) when there is no record, when the record is older than two
+readings and five minutes, when Docker did not answer, and when the container
+has been replaced or started again since. A report of the mode older than 15
+minutes is not shown either. A check that failed still reports the mode, since
+the line describes the router, not the health of the app.
 
 ### Evidence records
 

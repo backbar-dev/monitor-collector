@@ -14,7 +14,7 @@ func TestRuntimeCatalogue(t *testing.T) {
 		t.Helper()
 		c, r := publicInventory(cfg, rows)
 		var s snapshot.Services
-		appSummaries(c, r, "2026-12-14T00:00:00Z", &s)
+		appSummaries(c, r, "2026-12-14T00:00:00Z", &s, nil)
 		if len(s.Apps) != want || *s.Other.ContainersTotal != other {
 			t.Fatalf("got %d groups, %d other", len(s.Apps), *s.Other.ContainersTotal)
 		}

@@ -53,7 +53,7 @@ func TestMemoryRequiresEveryRunningContainer(t *testing.T) {
 				wantApps = appsWhenRunning
 			}
 			var services snapshot.Services
-			gotApps, gotRunning := appSummaries(cfg, cs, stamp, &services)
+			gotApps, gotRunning := appSummaries(cfg, cs, stamp, &services, nil)
 			if gotApps != wantApps || gotRunning != 2*running {
 				t.Fatalf("app/container counts = %d/%d, want %d/%d", gotApps, gotRunning, wantApps, 2*running)
 			}
@@ -102,7 +102,7 @@ func TestOtherContainerCounters(t *testing.T) {
 		{Project: "private-project", Service: "website", Restarts: 2},
 	}
 	var services snapshot.Services
-	appSummaries(cfg, cs, stamp, &services)
+	appSummaries(cfg, cs, stamp, &services, nil)
 	o := services.Other
 	if o.ContainersRunning != 1 || o.ContainersTotal == nil || *o.ContainersTotal != 2 || o.Restarts == nil || o.Restarts.Value == nil || *o.Restarts.Value != 5 || o.OOMKills == nil || o.OOMKills.Value == nil || *o.OOMKills.Value != 1 {
 		t.Fatalf("incorrect anonymous totals: %+v", o)
@@ -121,7 +121,7 @@ func TestPartialMemoryEvents(t *testing.T) {
 			cs = append(cs, host.Container{Service: service, Running: true, HasOOMKills: true}, host.Container{Service: service, Running: true, HasOOMKills: complete})
 		}
 		var v snapshot.Services
-		appSummaries(cfg, cs, "2026-12-12T06:00:00Z", &v)
+		appSummaries(cfg, cs, "2026-12-12T06:00:00Z", &v, nil)
 		for _, m := range []snapshot.Metric{v.Apps[0].OOMKills, *v.Other.OOMKills} {
 			if complete && (m.Value == nil || *m.Value != 0 || m.Status != snapshot.Measured) || !complete && (m.Value != nil || m.Status != snapshot.Unavailable) {
 				t.Fatal(m)

@@ -35,10 +35,6 @@ type Container struct {
 	// last stopped, as Docker records them.
 	StartedAt  string
 	FinishedAt string
-	// HealthEnd and HealthOutput are the newest healthcheck run's end time
-	// and output, as Docker records them; empty when there is none.
-	HealthEnd    string
-	HealthOutput string
 	// Revision is the image's org.opencontainers.image.revision label, and
 	// Declaration its org.vps-app-kit.declaration label, both unchecked.
 	Revision            string
@@ -50,8 +46,9 @@ type Container struct {
 	HostOK bool
 	// Ref is the image reference the container was made from, User the
 	// account number it runs as, Source and Version the image's labels,
-	// AppArmor its profile, and Health its health now. All are unchecked.
-	Ref, User, Source, Version, AppArmor, Health string
+	// and AppArmor its profile. All are unchecked. Its health is not here:
+	// Docker keeps that in memory, and its file goes on saying "starting".
+	Ref, User, Source, Version, AppArmor string
 }
 
 // HostConfig is the part of hostconfig.json the collector reads: the
@@ -95,13 +92,6 @@ type dockerMeta struct {
 		Running    *bool  `json:"Running"`
 		StartedAt  string `json:"StartedAt"`
 		FinishedAt string `json:"FinishedAt"`
-		Health     *struct {
-			Status string `json:"Status"`
-			Log    []struct {
-				End    string `json:"End"`
-				Output string `json:"Output"`
-			} `json:"Log"`
-		} `json:"Health"`
 	} `json:"State"`
 	RestartCount int `json:"RestartCount"`
 	Config       struct {
@@ -155,13 +145,6 @@ func ReadContainers(dockerRoot, cgroupRoot string) ([]Container, error) {
 			Source:     m.Config.Labels[SourceLabel],
 			Version:    m.Config.Labels[VersionLabel],
 			AppArmor:   m.AppArmorProfile,
-		}
-		if h := m.State.Health; h != nil {
-			c.Health = h.Status
-			if len(h.Log) > 0 {
-				last := h.Log[len(h.Log)-1]
-				c.HealthEnd, c.HealthOutput = last.End, last.Output
-			}
 		}
 		if d := m.Config.Labels[DeclarationLabel]; len(d) <= MaxDeclarationBytes {
 			c.Declaration = d
