@@ -506,3 +506,27 @@ func TestHostAuditIsPublishedWithTheDetails(t *testing.T) {
 }
 
 var auditTime = time.Date(2026, 12, 29, 1, 31, 5, 0, time.UTC)
+
+// Results that are refused give the refusal's reason, not "has not run yet".
+func TestDamagedHostAuditSaysWhy(t *testing.T) {
+	cfg := detailConfig(t, auditTime.Add(time.Hour))
+	cfg.Publish.Details = true
+	cfg.Sources.HostAudit = t.TempDir()
+	if err := os.WriteFile(filepath.Join(cfg.Sources.HostAudit, "docker-bench.json"), []byte(`{"tests":[`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Run(cfg, Options{Now: func() time.Time { return auditTime.Add(time.Hour) }, Sleep: func(time.Duration) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var idx snapshot.Index
+	readJSON(t, filepath.Join(out, "assurance", "index.json"), &idx)
+	for _, s := range idx.Suites {
+		if s.Suite == "docker-host" && s.Reason != "The results were not in the expected format." {
+			t.Errorf("%q", s.Reason)
+		}
+		if s.Suite == "lynis" && !strings.Contains(s.Reason, "has not run yet") {
+			t.Errorf("%q", s.Reason)
+		}
+	}
+}

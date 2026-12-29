@@ -40,6 +40,7 @@ func ParseLynis(path, targetClass string, now time.Time) (*snapshot.Run, error) 
 		return nil, err
 	}
 	var version, index, executed, skipped string
+	finished := false
 	var order []string
 	warned, words := map[string]bool{}, map[string][]string{}
 	finding := func(value, kind string) {
@@ -65,6 +66,8 @@ func ParseLynis(path, targetClass string, now time.Time) (*snapshot.Run, error) 
 		switch key {
 		case "lynis_version":
 			version = value
+		case "finish":
+			finished = value == "true"
 		case "hardening_index":
 			index = value
 		case "tests_executed":
@@ -78,7 +81,7 @@ func ParseLynis(path, targetClass string, now time.Time) (*snapshot.Run, error) 
 		}
 	}
 	n, err := strconv.Atoi(index)
-	if err != nil || n < 0 || n > 100 || executed == "" {
+	if err != nil || n < 0 || n > 100 || executed == "" || !finished {
 		return nil, fmt.Errorf("%w: the Lynis report is not complete", ErrMalformed)
 	}
 	at := st.ModTime().UTC().Truncate(time.Second)
@@ -103,15 +106,21 @@ func ParseLynis(path, targetClass string, now time.Time) (*snapshot.Run, error) 
 		run.Results = append(run.Results, snapshot.Result{ID: id, Title: "Lynis test " + id, Result: result,
 			Detail: detail(strings.Join(words[id], " "))})
 	}
-	for _, id := range append(order, strings.Split(executed, "|")...) {
+	for _, id := range order {
 		if warned[id] {
 			add(id, snapshot.Fail)
-		} else {
-			add(id, snapshot.Pass)
 		}
 	}
+	for _, id := range strings.Split(executed, "|") {
+		add(id, snapshot.Pass)
+	}
+	// Skipped, so it did not pass, even where Lynis left a suggestion.
 	for _, id := range strings.Split(skipped, "|") {
 		add(id, snapshot.NotApplicable)
+	}
+	// The rest gave a suggestion without being in either list.
+	for _, id := range order {
+		add(id, snapshot.Pass)
 	}
 	if len(run.Results) == 0 || len(run.Results) > maxAuditTests {
 		return nil, fmt.Errorf("%w: the number of Lynis tests is out of range", ErrMalformed)

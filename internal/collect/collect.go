@@ -472,6 +472,9 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			e.Status = "collected"
 		} else {
 			e.Reason = s.Reason
+			if e.LastAttempt != nil && e.LastAttempt.Reason != "" {
+				e.Reason = e.LastAttempt.Reason // there are results, and they were refused
+			}
 		}
 		index.Suites = append(index.Suites, e)
 	}
