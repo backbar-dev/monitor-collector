@@ -836,14 +836,34 @@ func reasonFor(err error) string {
 	return "The results could not be read."
 }
 
+// serverNames are the forms of the server's name that no file may hold. A short
+// name does not count when it is a word of letters alone, such as "server", or a
+// part of the name of one of Machine's jobs, such as "cis-scan" in
+// vps-cis-scan. The published texts have such words on every server, so a
+// server with one as its name could never publish a snapshot.
+func serverNames(h string) []string {
+	short, _, dotted := strings.Cut(h, ".")
+	var out []string
+	if dotted {
+		out = append(out, h)
+	}
+	low := strings.ToLower(short)
+	if strings.Trim(low, "abcdefghijklmnopqrstuvwxyz") == "" {
+		return out
+	}
+	for job := range sources.JobTitles {
+		if strings.Contains("-"+job+"-", "-"+low+"-") {
+			return out
+		}
+	}
+	return append(out, short)
+}
+
 // guard builds the leak check from this host's identifiers.
 func guard(cfg *config.Config) snapshot.Guard {
 	var lits []string
 	if h, err := os.Hostname(); err == nil {
-		lits = append(lits, h)
-		if i := strings.IndexByte(h, '.'); i > 0 {
-			lits = append(lits, h[:i])
-		}
+		lits = append(lits, serverNames(h)...)
 	}
 	lits = append(lits, host.Addresses(cfg.Sources.ProcRoot)...)
 	if cfg.Sources.MachineID != "" {
