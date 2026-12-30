@@ -116,7 +116,10 @@ interface addresses, machine ID and the names of accounts with a UID of
 1000 or more. A failure refuses the whole snapshot, and the previous one
 stays published. The scaffold's role accounts (`deploy`, `admin`) and the
 cloud image's `ubuntu` account are named in public documentation and are
-listed in `generic_accounts`, so the check allows them.
+listed in `generic_accounts`, so the check allows them. The check also allows a
+server's short name that is a word of letters alone, such as `server`, or part of
+the name of one of Machine's jobs, because the published texts have such words
+on every server.
 
 ### Per-app detail
 
