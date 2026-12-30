@@ -341,7 +341,7 @@ false by default, and it turns `all_containers` and `release_ids` on.
 | `system.json` | the operating system, kernel, Docker, Caddy and OpenSSH versions, the applied Machine release, a waiting restart, how updates are installed | `os-release`, distro-info, dpkg's status, `/run/reboot-required`, Machine's records |
 | `packages.json` | every installed package, its version and origin, and any waiting update | dpkg's status, and what apt said (`packages.json`) |
 | `updates.json` | each set of package changes, who made it and how it ended, and each app's change of image | `/var/log/apt/history.log*`, and Machine's image record |
-| `jobs.json` | each scheduled job, its last result and next run, and the services that have failed | Machine's `status.json` and its job records |
+| `jobs.json` | each scheduled job, how its last run ended and its next run, and the services that have failed | Machine's `status.json` and its job records |
 | `vulnerabilities.json` | the known vulnerabilities in the running images | Trivy's findings, as Machine records them |
 
 The checks also show what they found (`detail`), each CIS rule its section and
@@ -349,6 +349,15 @@ severity, each exception its reason, each suite what changed since the run
 before, and each app its containers with their images, hardening and health.
 The summary gains the server's network traffic, the number of addresses that
 fail2ban keeps out, and the number of failed services.
+
+A job's `last_result` is `succeeded`, `failed`, `skipped` or `not recorded`. A
+job is `skipped` when systemd did not start it because a condition of its own
+was not met. That is no failure, and the timeline lists it as `recorded`. A job
+that has several timers is listed once.
+
+The evidence record `access-daily` holds the SSH bans of the last whole UTC day,
+also in bins of four hours, and the failed SSH sign-ins that fail2ban found. A
+record of the operator's with that ID takes its place.
 
 Each suite also has the texts of its checks in `catalogue/<suite>.json`. They
 come with the Machine release, are the same on every server, and are linked from

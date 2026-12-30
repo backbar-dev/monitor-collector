@@ -76,10 +76,19 @@ var InterventionKinds = map[string]bool{
 	"rollback-by-hand": true, "site-play": true, "site-lock-force": true, "unclean-boot": true,
 }
 
-// JobReason is the fixed sentence for a failed run, chosen by systemd's
+// Skipped reports whether systemd did not start the job, because a condition
+// of its own was not met. That is not a failure: the job runs again when it is
+// next due.
+func Skipped(result string) bool { return result == "exec-condition" || result == "condition" }
+
+// JobReason is the fixed sentence for a failed or skipped run, chosen by systemd's
 // result alone; the job's own failure text is never used.
 func JobReason(result string) string {
 	switch result {
+	case "exec-condition":
+		return "The job was skipped, because the server was busy with another task or did not need it. It runs again when it is next due."
+	case "condition":
+		return "The job was skipped, because this server does not need it or was not ready for it."
 	case "exit-code":
 		return "The job ended with an error."
 	case "timeout":
@@ -233,7 +242,9 @@ func (st *State) Jobs(dir string, now time.Time) bool {
 			at = time.Unix(r.Finished, 0)
 		}
 		e := Stored{ID: eventID("job", unit, strconv.FormatInt(r.LastAttempt, 10)), At: at, Kind: kind, EvKind: "job record", Outcome: Succeeded}
-		if r.Result != "success" {
+		if Skipped(r.Result) {
+			e.Outcome, e.Reason = Recorded, JobReason(r.Result)
+		} else if r.Result != "success" {
 			e.Outcome, e.Reason = Failed, JobReason(r.Result)
 		}
 		st.add(e, now)
