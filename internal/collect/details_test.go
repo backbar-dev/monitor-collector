@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/backbar-dev/monitor-collector/internal/config"
 	"github.com/backbar-dev/monitor-collector/internal/details"
 	"github.com/backbar-dev/monitor-collector/internal/snapshot"
+	"github.com/backbar-dev/monitor-collector/internal/sources"
 )
 
 const (
@@ -127,7 +129,13 @@ End-Date: 2026-12-05  01:00:10
 		"timers": []any{
 			map[string]any{"timer": "backup.timer", "unit": "backup.service", "last": now.Add(-time.Hour).Unix(), "next": now.Add(time.Hour).Unix()},
 			map[string]any{"timer": "fstrim.timer", "unit": "fstrim.service", "last": 0, "next": now.Add(time.Hour).Unix()},
+			map[string]any{"timer": "logrotate.timer", "unit": "logrotate.service", "last": now.Add(-time.Hour).Unix(), "next": now.Add(3 * time.Hour).Unix(),
+				"started": now.Add(-time.Hour).Unix(), "finished": now.Add(-59 * time.Minute).Unix(), "success": now.Add(-time.Hour).Unix(), "result": "success"},
+			map[string]any{"timer": "logrotate-soon.timer", "unit": "logrotate.service", "last": 0, "next": now.Add(2 * time.Hour).Unix()},
+			map[string]any{"timer": "xfs_scrub_all.timer", "unit": "xfs_scrub_all.service", "last": now.Add(-time.Hour).Unix(), "next": 0,
+				"started": now.Add(-time.Hour).Unix(), "finished": now.Add(-time.Hour).Unix(), "success": 0, "result": "condition"},
 		},
+		"access": map[string]any{"start": now.Add(-36 * time.Hour).Unix(), "ssh_bans": []int{1, 0, 2, 0, 0, 4}, "ssh_failures": 31},
 		"failed": []string{"backup.service", "ssh@7-203.0.113.9:22-198.51.100.7:5555.service", "user@fixtureuser.service"}, "bans": map[string]any{"now": 3, "total": 40}})
 	side := func(d, commit string) map[string]any {
 		return map[string]any{"digest": "sha256:" + strings.Repeat(d, 64), "version": "v1.2.3", "commit": commit, "source": "https://github.com/backbar-dev/monitor"}
@@ -234,8 +242,30 @@ func TestDetailsArePublished(t *testing.T) {
 
 	var jobs snapshot.Scheduled
 	readJSON(t, filepath.Join(out, "jobs.json"), &jobs)
-	if len(jobs.Jobs) != 2 || jobs.Jobs[0].Title != "Back up every app's data" || !jobs.Jobs[0].Platform || jobs.Jobs[1].LastRun != nil {
-		t.Errorf("jobs: %+v", jobs.Jobs)
+	if len(jobs.Jobs) != 4 || jobs.Jobs[0].Title != "Back up every app's data" || !jobs.Jobs[0].Platform || jobs.Jobs[1].LastRun != nil {
+		t.Fatalf("jobs: %+v", jobs.Jobs)
+	}
+	if j := jobs.Jobs[2]; j.LastResult != "succeeded" || j.Reason != nil || *j.LastFinished != "2026-12-06T11:01:00Z" || *j.NextRun != "2026-12-06T14:00:00Z" {
+		t.Errorf("a job without a record of its own, with two timers: %+v", j)
+	}
+	if j := jobs.Jobs[3]; j.LastResult != "skipped" || j.Reason == nil || j.LastSuccess != nil {
+		t.Errorf("a job that systemd skipped: %+v", j)
+	}
+
+	var day sources.Record
+	readJSON(t, filepath.Join(out, "records", "access-daily.json"), &day)
+	if len(day.Measures) != 8 || *day.Measures[0].Value != 7 || *day.Measures[1].Value != 31 || day.Measures[7].Name != "ssh_bans_20" ||
+		*day.Measures[7].Value != 4 || *day.ObservedAt != "2026-12-06T00:00:00Z" {
+		t.Errorf("the daily record: %+v", day)
+	}
+	if list, _, err := sources.ReadRecords(filepath.Join(out, "records"), now); err != nil || !slices.ContainsFunc(list, func(r sources.Record) bool { return r.ID == "access-daily" }) {
+		t.Errorf("the daily record does not pass its own format: %+v %v", list, err)
+	}
+	cfg.Sources.RecordsDir = filepath.Join(cfg.Sources.HostRoot, "no-records")
+	var recs snapshot.Records
+	readJSON(t, filepath.Join(run(t, cfg, now.Add(time.Minute)), "records", "index.json"), &recs)
+	if recs.Status != "collected" || len(recs.Records) != 1 {
+		t.Errorf("a server without an operator's folder still publishes its own record: %+v", recs)
 	}
 
 	var v snapshot.Vulnerabilities

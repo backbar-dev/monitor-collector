@@ -425,3 +425,15 @@ func TestReviewerTimelineWithdrawnReleaseIDs(t *testing.T) {
 		}
 	}
 }
+
+// A job that its own condition skipped did not fail.
+func TestTimelineRecordsASkipAsNoFailure(t *testing.T) {
+	cfg := fixtureConfig(t)
+	cfg.Sources.JobResults = t.TempDir()
+	at := rvDay.Add(time.Hour)
+	rvWriteJob(t, cfg.Sources.JobResults, "backup", at, "exec-condition", "")
+	es := rvEvents(t, rvRun(t, cfg, at.Add(6*time.Minute)), "backup")
+	if len(es) != 1 || es[0]["outcome"] != "recorded" || !strings.Contains(rvStr(es[0]["reason"]), "was skipped") {
+		t.Errorf("a skipped backup: %v", es)
+	}
+}

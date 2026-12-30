@@ -22,6 +22,12 @@ type statusRecord struct {
 		Unit  string `json:"unit"`
 		Last  int64  `json:"last"`
 		Next  int64  `json:"next"`
+		// How systemd says the job's last run ended, from Machine's next
+		// release on. The job's own record says more, and comes first.
+		Started  int64  `json:"started"`
+		Finished int64  `json:"finished"`
+		Success  int64  `json:"success"`
+		Result   string `json:"result"`
 	} `json:"timers"`
 	// Failed is null when systemd could not be asked.
 	Failed *[]string `json:"failed"`
@@ -29,6 +35,12 @@ type statusRecord struct {
 		Now   int `json:"now"`
 		Total int `json:"total"`
 	} `json:"bans"`
+	// Access is what fail2ban logged on the last whole UTC day.
+	Access *struct {
+		Start       int64   `json:"start"`
+		SSHBans     []int64 `json:"ssh_bans"`
+		SSHFailures int64   `json:"ssh_failures"`
+	} `json:"access"`
 	healthRecord
 }
 
@@ -80,16 +92,27 @@ func (s Source) Jobs() snapshot.Scheduled {
 		return d
 	}
 	d.MeasuredAt = at.Format(time.RFC3339)
-	left := 0
+	left, rows := 0, map[string]int{}
 	for _, t := range rec.Timers {
 		unit, ok := s.unitName(t.Unit)
 		if !ok || len(d.Jobs) >= 200 {
 			left++
 			continue
 		}
+		// Two timers may start one job. It runs next when the first is due.
+		if i, ok := rows[unit]; ok {
+			if n := s.unix(t.Next); n != nil && (d.Jobs[i].NextRun == nil || *n < *d.Jobs[i].NextRun) {
+				d.Jobs[i].NextRun = n
+			}
+			continue
+		}
 		j := snapshot.Job{Unit: unit, LastRun: s.unix(t.Last), NextRun: s.unix(t.Next), LastResult: "not recorded"}
 		j.Title, j.Platform = unitTitle(unit)
+		if t.Started > 0 && t.Result != "" {
+			s.ended(&j, t.Started, t.Finished, t.Success, t.Result)
+		}
 		s.jobResult(&j)
+		rows[unit] = len(d.Jobs)
 		d.Jobs = append(d.Jobs, j)
 	}
 	if left > 0 {
@@ -147,9 +170,18 @@ func (s Source) jobResult(j *snapshot.Job) {
 		j.Reason = snapshot.S("The server's record of this job could not be read.")
 		return
 	}
-	j.LastRun, j.LastFinished, j.LastSuccess = s.unix(r.LastAttempt), s.unix(r.Finished), s.unix(r.LastSuccess)
-	if j.LastResult = "succeeded"; r.Result != "success" {
-		j.LastResult, j.Reason = "failed", snapshot.S(timeline.JobReason(r.Result))
+	s.ended(j, r.LastAttempt, r.Finished, r.LastSuccess, r.Result)
+}
+
+func (s Source) ended(j *snapshot.Job, started, finished, success int64, result string) {
+	j.LastRun, j.LastFinished, j.LastSuccess = s.unix(started), s.unix(finished), s.unix(success)
+	switch {
+	case result == "success":
+		j.LastResult = "succeeded"
+	case timeline.Skipped(result):
+		j.LastResult, j.Reason = "skipped", snapshot.S(timeline.JobReason(result))
+	default:
+		j.LastResult, j.Reason = "failed", snapshot.S(timeline.JobReason(result))
 	}
 }
 
@@ -194,4 +226,44 @@ func (s Source) Live() (failed, bannedNow, bannedTotal snapshot.Metric) {
 	}
 	const why = "fail2ban did not answer."
 	return failed, snapshot.Gap(snapshot.Unavailable, "addresses", "fail2ban", why), snapshot.Gap(snapshot.Unavailable, total, "fail2ban", why)
+}
+
+// AccessDaily is the evidence record of what fail2ban did for SSH on the last
+// whole UTC day, or none when the server has not counted that day. It holds
+// counts only. A source that the server does not count has no measure.
+func (s Source) AccessDaily() []sources.Record {
+	var rec statusRecord
+	if _, err := s.readRecord(statusFile, &rec); err != nil || rec.Access == nil {
+		return nil
+	}
+	a := rec.Access
+	end := time.Unix(a.Start, 0).UTC().Add(24 * time.Hour)
+	if a.Start <= 0 || a.Start%86400 != 0 || end.After(s.Now) || s.Now.Sub(end) > 48*time.Hour || len(a.SSHBans) != 6 || a.SSHFailures < 0 {
+		return nil
+	}
+	unit, limit := "events", 48*60*60
+	measure := func(name, label string, n int64) sources.Measure {
+		v := float64(n)
+		return sources.Measure{Name: name, Label: label, Unit: &unit, Value: &v, Status: snapshot.Measured}
+	}
+	total := int64(0)
+	var bins []sources.Measure
+	for i, n := range a.SSHBans {
+		if n < 0 {
+			return nil
+		}
+		total += n
+		bins = append(bins, measure(fmt.Sprintf("ssh_bans_%02d", i*4), fmt.Sprintf("SSH bans from %02d:00 to %02d:00 UTC", i*4, i*4+4), n))
+	}
+	return []sources.Record{{
+		Schema: sources.EvidenceSchema, ID: "access-daily", Subject: "SSH bans and failed sign-ins on one UTC day",
+		Source: &sources.Source{Kind: "host", Name: "fail2ban"}, ObservedAt: snapshot.S(end.Format(time.RFC3339)),
+		Scope:   &sources.Scope{Kind: "host", Name: "server", Environment: "production"},
+		Release: &sources.Release{Component: "Backbar Machine"}, Outcome: "pass",
+		Method:    "The server counts the bans and the failed sign-ins in fail2ban's log for the day that ended at this time. A pass says that the count is complete.",
+		Freshness: &sources.Freshness{LimitSeconds: &limit},
+		Evidence:  []sources.Link{{Label: "fail2ban's log", Withheld: "The log holds addresses, so it stays on the server."}},
+		Measures: append([]sources.Measure{measure("ssh_bans", "SSH bans", total),
+			measure("ssh_failures", "Failed SSH sign-ins", a.SSHFailures)}, bins...),
+	}}
 }

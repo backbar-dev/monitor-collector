@@ -571,12 +571,21 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 	recs := snapshot.Records{Schema: snapshot.Schema, Kind: snapshot.KindRecords, GeneratedAt: stamp,
 		Status: "not configured", Reason: "This server publishes no evidence records.", Records: []snapshot.RecordRef{}}
 	recordBytes := 0
-	if src.RecordsDir != "" || src.ExternalRecordsDir != "" {
+	var own []sources.Record
+	if cfg.Publish.Details {
+		own = det.AccessDaily()
+	}
+	if src.RecordsDir != "" || src.ExternalRecordsDir != "" || len(own) > 0 {
 		var list []sources.Record
 		refused := 0
 		var err error
 		if src.RecordsDir != "" {
 			list, refused, err = sources.ReadRecords(src.RecordsDir, now)
+			// Machine names the folder on every server, and git keeps no empty
+			// one, so its absence does not take the server's own record along.
+			if len(own) > 0 && errors.Is(err, fs.ErrNotExist) {
+				err = nil
+			}
 		}
 		if err == nil && src.ExternalRecordsDir != "" {
 			// The external folder may not exist yet: the fetcher has not
@@ -592,6 +601,8 @@ func Run(cfg *config.Config, opt Options) (string, error) {
 			list, dup = sources.MergeRecords(list, ext)
 			refused += extRefused + dup
 		}
+		// An operator's record with the same ID stays, as above.
+		list, _ = sources.MergeRecords(list, own)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "monitor-collector: records: %v\n", err)
 			recs.Status, recs.Reason = snapshot.Unavailable, "The evidence records could not be read."
